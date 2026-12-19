@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SpatialAudioEngine } from './audio';
+import {
+  detectInitialActiveInput,
+  isSyntheticMouseMove,
+  isTvRemoteKey,
+  isTvUserAgent,
+  readBrowserDetectionEnv,
+  shouldEnableTouchOnTouchStart,
+} from './inputDetection';
 import { unityAds } from './unityAds';
 import {
   buildHauntedHouse,
@@ -250,6 +258,7 @@ export class HollowHouseEngine {
   private touchLookStickY = 0;
   private touchSprintToggle = false;
   private detectedInput: ActiveInputDevice = 'pc';
+  private lastTouchMs = 0;
   private prevGamepadButtons: boolean[] = [];
   private raycaster = new THREE.Raycaster();
   private shootRaycaster = new THREE.Raycaster();
@@ -410,14 +419,19 @@ export class HollowHouseEngine {
   }
 
   private detectInitialInputDevice(): ActiveInputDevice {
-    if (typeof navigator !== 'undefined') {
-      const ua = navigator.userAgent || '';
-      if (/AFT|Amazon|FireTV|Silk/i.test(ua)) return 'fire_tv';
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      if (pads && Array.from(pads).some(Boolean)) return 'gamepad';
-      if ('ontouchstart' in window || navigator.maxTouchPoints > 0) return 'touch';
+    return detectInitialActiveInput(readBrowserDetectionEnv());
+  }
+
+  private setDetectedInput(next: ActiveInputDevice): void {
+    if (next === 'touch' && typeof navigator !== 'undefined' && isTvUserAgent(navigator.userAgent)) {
+      return;
     }
-    return 'pc';
+    if (this.detectedInput !== next) {
+      this.detectedInput = next;
+      if (this.settings.controlMode === 'auto') {
+        this.emitHud();
+      }
+    }
   }
 
   private getEffectiveControlMode(): ActiveInputDevice {
@@ -1102,7 +1116,7 @@ export class HollowHouseEngine {
 
   public setTouchMove(x: number, y: number): void {
     if (Math.hypot(x, y) > 0.05) {
-      this.detectedInput = 'touch';
+      this.setDetectedInput('touch');
     }
     this.touchMoveX = Math.max(-1, Math.min(1, x));
     this.touchMoveY = Math.max(-1, Math.min(1, y));
@@ -1110,7 +1124,7 @@ export class HollowHouseEngine {
 
   public setTouchLookStick(x: number, y: number): void {
     if (Math.hypot(x, y) > 0.05) {
-      this.detectedInput = 'touch';
+      this.setDetectedInput('touch');
     }
     this.touchLookStickX = Math.max(-1, Math.min(1, x));
     this.touchLookStickY = Math.max(-1, Math.min(1, y));
@@ -1118,7 +1132,7 @@ export class HollowHouseEngine {
 
   public toggleSprint(): void {
     if (this.phase !== 'playing' || this.hidingSpot) return;
-    this.detectedInput = 'touch';
+    this.setDetectedInput('touch');
     this.touchSprintToggle = !this.touchSprintToggle;
     if (this.touchSprintToggle) this.isCrouching = false;
     this.emitHud();
@@ -1126,7 +1140,7 @@ export class HollowHouseEngine {
 
   public addTouchLook(dx: number, dy: number): void {
     if (this.phase !== 'playing') return;
-    this.detectedInput = 'touch';
+    this.setDetectedInput('touch');
     const sens = 0.0042 * this.settings.mouseSensitivity;
     this.playerYaw -= dx * sens;
     this.playerPitch = Math.max(-1.32, Math.min(1.32, this.playerPitch - dy * sens));
@@ -2106,6 +2120,8 @@ export class HollowHouseEngine {
   private bindEvents(): void {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('touchstart', this.onTouchStart, { passive: true });
+    window.addEventListener('gamepadconnected', this.onGamepadConnected);
     window.addEventListener('blur', this.onWindowBlur);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
@@ -2136,9 +2152,21 @@ export class HollowHouseEngine {
     }
   };
 
+  private onTouchStart = (e: TouchEvent): void => {
+    if (e.touches.length === 0) return;
+    this.lastTouchMs = performance.now();
+    if (shouldEnableTouchOnTouchStart(readBrowserDetectionEnv())) {
+      this.setDetectedInput('touch');
+    }
+  };
+
+  private onGamepadConnected = (): void => {
+    this.setDetectedInput('gamepad');
+  };
+
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (e.key === 'MediaPlayPause' || e.key === 'Select' || e.key === 'BrowserBack') {
-      this.detectedInput = 'fire_tv';
+    if (isTvRemoteKey(e.key)) {
+      this.setDetectedInput('fire_tv');
     } else if (
       e.code === 'KeyW' ||
       e.code === 'KeyA' ||
@@ -2147,7 +2175,11 @@ export class HollowHouseEngine {
       e.code === 'ShiftLeft' ||
       e.code === 'ShiftRight'
     ) {
-      this.detectedInput = 'pc';
+      this.setDetectedInput('pc');
+    } else if (this.detectedInput === 'touch') {
+      this.setDetectedInput(
+        typeof navigator !== 'undefined' && isTvUserAgent(navigator.userAgent) ? 'fire_tv' : 'pc'
+      );
     }
 
     if (this.phase === 'cutscene' || this.phase === 'escape_cutscene') {
@@ -2255,7 +2287,17 @@ export class HollowHouseEngine {
 
   private onCanvasMouseDown = (e: MouseEvent): void => {
     if (this.phase !== 'playing' || this.bookOpen || this.clueNoteOpen) return;
-    this.detectedInput = 'pc';
+    const caps = (e as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } })
+      .sourceCapabilities;
+    if (
+      !isSyntheticMouseMove(
+        performance.now(),
+        this.lastTouchMs,
+        Boolean(caps?.firesTouchEvents)
+      )
+    ) {
+      this.setDetectedInput('pc');
+    }
     this.audio.unlock();
     if (e.button === 2) {
       e.preventDefault();
@@ -2296,6 +2338,18 @@ export class HollowHouseEngine {
   };
 
   private onMouseMove = (e: MouseEvent): void => {
+    const caps = (e as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } })
+      .sourceCapabilities;
+    if (
+      !isSyntheticMouseMove(
+        performance.now(),
+        this.lastTouchMs,
+        Boolean(caps?.firesTouchEvents)
+      ) &&
+      (e.movementX !== 0 || e.movementY !== 0)
+    ) {
+      this.setDetectedInput('pc');
+    }
     if (this.phase !== 'playing' || this.bookOpen || this.clueNoteOpen) return;
     const sens = 0.0022 * this.settings.mouseSensitivity;
     if (this.pointerLocked) {
@@ -3195,7 +3249,7 @@ export class HollowHouseEngine {
       Math.abs(ry) > 0.2 ||
       pad.buttons.some((b) => b.pressed)
     ) {
-      this.detectedInput = 'gamepad';
+      this.setDetectedInput('gamepad');
     }
 
     if (rx !== 0 || ry !== 0) {
@@ -4048,6 +4102,8 @@ export class HollowHouseEngine {
 
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('touchstart', this.onTouchStart);
+    window.removeEventListener('gamepadconnected', this.onGamepadConnected);
     window.removeEventListener('blur', this.onWindowBlur);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);

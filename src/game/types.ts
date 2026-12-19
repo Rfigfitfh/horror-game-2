@@ -13,8 +13,6 @@ export type GameOutcome = 'none' | 'escaped' | 'captured';
 
 export type EscapeRouteType = 'front_door' | 'yard_gate' | 'train_tunnel';
 
-export type TouchMode = 'auto' | 'on' | 'off';
-
 export type ControlMode = 'auto' | 'pc' | 'touch' | 'gamepad' | 'fire_tv';
 
 export type ActiveInputDevice = 'pc' | 'touch' | 'gamepad' | 'fire_tv';

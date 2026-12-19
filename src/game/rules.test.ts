@@ -2316,4 +2316,116 @@ test('AndroidManifest patching sets sensorLandscape + internet permissions idemp
   assert.ok(overlaySrc.includes('Retry Connection'));
 });
 
+test('Automatic touch UI detection enables only touch-first mobile/tablet, hides on TV/laptop/PC, ignores synthetic mousemove, and removes manual toggle UI', async () => {
+  const detection = await import('./inputDetection');
 
+  // Mobile phone (Android) -> touch enabled
+  assert.equal(
+    detection.isTouchFirstMobileOrTablet({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36',
+      maxTouchPoints: 5,
+      coarsePointer: true,
+    }),
+    true
+  );
+
+  // iPadOS reporting desktop MacIntel with multi-touch & coarse pointer -> touch enabled
+  assert.equal(
+    detection.isTouchFirstMobileOrTablet({
+      userAgent:
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15',
+      platform: 'MacIntel',
+      maxTouchPoints: 5,
+      coarsePointer: true,
+    }),
+    true
+  );
+
+  // Touch-screen laptop (fine pointer, desktop UA) -> touch disabled initially
+  assert.equal(
+    detection.isTouchFirstMobileOrTablet({
+      userAgent:
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36',
+      platform: 'Win32',
+      maxTouchPoints: 10,
+      coarsePointer: false,
+    }),
+    false
+  );
+
+  // Desktop PC without touch -> touch disabled
+  assert.equal(
+    detection.detectInitialActiveInput({
+      userAgent:
+        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36',
+      maxTouchPoints: 0,
+      coarsePointer: false,
+    }),
+    'pc'
+  );
+
+  // Fire TV, Android TV, Leanback, and Smart TV -> ALWAYS hidden, even with coarse pointer / touchstart
+  for (const tvUa of [
+    'Mozilla/5.0 (Linux; Android 9; AFTMM Build/NS6294) AppleWebKit/537.36 Silk/120.0 Safari/537.36',
+    'Mozilla/5.0 (Linux; Android 12; Android TV Leanback) AppleWebKit/537.36 Chrome/120.0 Safari/537.36',
+    'Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36',
+  ]) {
+    assert.equal(detection.isTvUserAgent(tvUa), true, `Expected TV UA match: ${tvUa}`);
+    assert.equal(
+      detection.isTouchFirstMobileOrTablet({
+        userAgent: tvUa,
+        maxTouchPoints: 5,
+        coarsePointer: true,
+      }),
+      false
+    );
+    assert.equal(
+      detection.shouldEnableTouchOnTouchStart({
+        userAgent: tvUa,
+        maxTouchPoints: 5,
+        coarsePointer: true,
+      }),
+      false
+    );
+    assert.equal(
+      detection.detectInitialActiveInput({
+        userAgent: tvUa,
+        maxTouchPoints: 5,
+        coarsePointer: true,
+      }),
+      'fire_tv'
+    );
+  }
+
+  // Amazon Fire Tablet (KF... + Silk) must NOT be misclassified as Fire TV
+  const fireTabletUa =
+    'Mozilla/5.0 (Linux; Android 11; KFRAPWI) AppleWebKit/537.36 Silk/120.0 Safari/537.36';
+  assert.equal(detection.isTvUserAgent(fireTabletUa), false);
+  assert.equal(
+    detection.isTouchFirstMobileOrTablet({
+      userAgent: fireTabletUa,
+      maxTouchPoints: 10,
+      coarsePointer: true,
+    }),
+    true
+  );
+
+  // Synthetic mousemove guard protects mobile taps
+  assert.equal(detection.isSyntheticMouseMove(1200, 1000, false), true);
+  assert.equal(detection.isSyntheticMouseMove(2000, 1000, false), false);
+  assert.equal(detection.isSyntheticMouseMove(5000, 1000, true), true);
+
+  // Manual Touch UI toggle removed from TitleScreen, GameHUD, App, and types
+  const titleSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/TitleScreen.tsx'), 'utf8');
+  const hudSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/GameHUD.tsx'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(process.cwd(), 'src/App.tsx'), 'utf8');
+  const typesSrc = fs.readFileSync(path.join(process.cwd(), 'src/game/types.ts'), 'utf8');
+
+  assert.equal(titleSrc.includes('title-touch-toggle'), false);
+  assert.equal(titleSrc.includes('Touch UI'), false);
+  assert.equal(hudSrc.includes('Touch UI'), false);
+  assert.equal(hudSrc.includes('onCycleTouchMode'), false);
+  assert.equal(appSrc.includes('touchMode'), false);
+  assert.equal(typesSrc.includes('TouchMode'), false);
+});

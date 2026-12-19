@@ -1,14 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Settings, ShieldCheck, Mail, X, Play, Copy, Check } from 'lucide-react';
 import { DEFAULT_SETTINGS, GameSettings } from '../game/settings';
-import { ActiveInputDevice, ControlMode, GameDifficulty, TouchMode } from '../game/types';
+import { ActiveInputDevice, ControlMode, GameDifficulty } from '../game/types';
 import { useMenuRemoteNavigation } from '../hooks/useMenuRemoteNavigation';
 import { HollowHouseCrest } from './ItemIcons';
 
 interface TitleScreenProps {
   onStart: () => void;
-  touchMode: TouchMode;
-  onChangeTouchMode: (mode: TouchMode) => void;
   settings: GameSettings;
   onChangeSettings: (next: GameSettings) => void;
   detectedInput: ActiveInputDevice;
@@ -30,8 +28,6 @@ const DIFFICULTIES: { mode: GameDifficulty; label: string }[] = [
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStart,
-  touchMode,
-  onChangeTouchMode,
   settings,
   onChangeSettings,
   detectedInput,
@@ -86,119 +82,108 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           : 'W/A/S/D Move · Shift Sprint · C Crouch · E Interact · G / RMB Throw · 1 / Click Tranquilizer · Q Drop · P Pause';
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between p-6 sm:p-12 pointer-events-auto bg-gradient-to-r from-[#040508]/90 via-[#040508]/48 to-transparent">
-      <div className="flex items-center justify-between">
-        <span className="text-xs tracking-[0.22em] text-[#a49c91] uppercase">
+    <div
+      data-testid="title-screen"
+      className="title-screen-shell fixed inset-0 z-20 flex flex-col justify-between pointer-events-auto bg-gradient-to-r from-[#040508]/92 via-[#040508]/58 to-[#040508]/25"
+    >
+      <div className="flex items-center justify-between gap-3 shrink-0">
+        <span className="text-[11px] sm:text-xs tracking-[0.22em] text-[#a49c91] uppercase truncate">
           5-Day Survival Horror
         </span>
-        <div className="flex items-center gap-1 p-1 rounded-md bg-[#11151d]/92 border border-white/10">
-          <span className="px-2 text-xs text-[#9b948a]">Touch UI</span>
-          {(['auto', 'on', 'off'] as TouchMode[]).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => onChangeTouchMode(mode)}
-              className={`px-2.5 py-1 text-xs font-medium rounded transition-colors capitalize cursor-pointer ${
-                touchMode === mode
-                  ? 'bg-[#8f2622] text-[#f5efe6]'
-                  : 'text-[#b5ada2] hover:text-white'
-              }`}
-            >
-              {mode}
-            </button>
-          ))}
-        </div>
       </div>
 
-      <div className="max-w-xl my-auto">
-        <div className="text-[#c5a36c] mb-4">
-          <HollowHouseCrest className="w-12 h-12" />
-        </div>
-        <h1 className="font-display text-4xl sm:text-6xl font-semibold tracking-tight text-[#f2ece3] leading-[1.02] mb-5">
-          The 5th Day: Undead Manor
-        </h1>
-        <p className="text-sm sm:text-base text-[#b8b0a5] leading-relaxed max-w-md mb-6">
-          Locked inside a moonlit Victorian estate with a guarded Backyard, Rooftop, and Underground
-          Train Tunnel. Unlock the Front Door, Backyard Gate, or Maintenance Railcar—and watch your
-          noise when the zombie stalks the halls.
-        </p>
-
-        <div className="inline-flex items-center gap-1 p-1 rounded-md bg-[#11151d]/92 border border-white/10 mb-5">
-          <span className="px-2.5 text-xs text-[#9b948a]">Difficulty</span>
-          <div data-testid="title-difficulty" className="flex items-center gap-1">
-            {DIFFICULTIES.map((entry) => (
-              <button
-                key={entry.mode}
-                type="button"
-                data-title-difficulty={entry.mode}
-                onClick={() =>
-                  onChangeSettings({
-                    ...settings,
-                    difficulty: entry.mode,
-                  })
-                }
-                className={`px-3.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
-                  settings.difficulty === entry.mode
-                    ? 'bg-[#8f2622] text-[#f5efe6]'
-                    : 'text-[#b5ada2] hover:text-white'
-                }`}
-              >
-                {entry.label}
-              </button>
-            ))}
+      <div className="title-main-content my-auto min-h-0">
+        <div className="min-w-0">
+          <div className="title-crest text-[#c5a36c]">
+            <HollowHouseCrest className="w-full h-full" />
           </div>
+          <h1 className="title-heading font-display font-semibold tracking-tight text-[#f2ece3] mb-4">
+            The 5th Day: Undead Manor
+          </h1>
+          <p className="title-desc text-[#b8b0a5] max-w-md mb-6 line-clamp-2 sm:line-clamp-3">
+            Escape a moonlit manor via the Backyard, Rooftop, or Train Tunnel—stay quiet while the
+            zombie stalks the halls.
+          </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
-          <button
-            type="button"
-            data-start="true"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onStart();
-            }}
-            className="flex items-center justify-center gap-2.5 px-8 py-3.5 text-sm font-semibold tracking-wide text-[#f6f1ea] bg-[#8f2622] hover:bg-[#a82e29] active:scale-[0.99] rounded-md border border-[#c74944]/45 transition-all cursor-pointer shadow-lg"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            <span>Play</span>
-          </button>
+        <div className="title-actions-panel">
+          <div className="title-difficulty-bar inline-flex items-center gap-1 p-1 rounded-md bg-[#11151d]/92 border border-white/10 mb-5">
+            <span className="px-2.5 text-xs text-[#9b948a]">Difficulty</span>
+            <div data-testid="title-difficulty" className="flex items-center gap-1">
+              {DIFFICULTIES.map((entry) => (
+                <button
+                  key={entry.mode}
+                  type="button"
+                  data-title-difficulty={entry.mode}
+                  onClick={() =>
+                    onChangeSettings({
+                      ...settings,
+                      difficulty: entry.mode,
+                    })
+                  }
+                  className={`px-3.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
+                    settings.difficulty === entry.mode
+                      ? 'bg-[#8f2622] text-[#f5efe6]'
+                      : 'text-[#b5ada2] hover:text-white'
+                  }`}
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => setModal('settings')}
-            className="flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-medium text-[#e4ddd3] bg-[#121721]/92 hover:bg-[#1a2130] border border-white/12 rounded-md transition-colors cursor-pointer"
-          >
-            <Settings className="w-4 h-4 text-[#c5a36c]" />
-            <span>Settings</span>
-          </button>
+          <div className="title-buttons-row flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
+            <button
+              type="button"
+              data-start="true"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onStart();
+              }}
+              className="title-play-btn flex items-center justify-center gap-2.5 px-7 py-3.5 text-sm font-semibold tracking-wide text-[#f6f1ea] bg-[#8f2622] hover:bg-[#a82e29] active:scale-[0.99] rounded-md border border-[#c74944]/45 transition-all cursor-pointer shadow-lg whitespace-nowrap"
+            >
+              <Play className="w-4 h-4 fill-current shrink-0" />
+              <span>Play</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setModal('privacy')}
-            className="flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-medium text-[#cfc7bc] bg-[#121721]/85 hover:bg-[#1a2130] border border-white/10 rounded-md transition-colors cursor-pointer"
-          >
-            <ShieldCheck className="w-4 h-4 text-[#9ea7b4]" />
-            <span>Privacy Policy</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setModal('settings')}
+              className="title-secondary-btn flex items-center justify-center gap-2 px-4 py-3.5 text-sm font-medium text-[#e4ddd3] bg-[#121721]/92 hover:bg-[#1a2130] border border-white/12 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Settings className="w-4 h-4 text-[#c5a36c] shrink-0" />
+              <span>Settings</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setContactSent(false);
-              setEmailCopied(false);
-              setModal('contact');
-            }}
-            className="flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-medium text-[#cfc7bc] bg-[#121721]/85 hover:bg-[#1a2130] border border-white/10 rounded-md transition-colors cursor-pointer"
-          >
-            <Mail className="w-4 h-4 text-[#9ea7b4]" />
-            <span>Contact Us</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setModal('privacy')}
+              className="title-secondary-btn flex items-center justify-center gap-2 px-4 py-3.5 text-sm font-medium text-[#cfc7bc] bg-[#121721]/85 hover:bg-[#1a2130] border border-white/10 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <ShieldCheck className="w-4 h-4 text-[#9ea7b4] shrink-0" />
+              <span>Privacy Policy</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setContactSent(false);
+                setEmailCopied(false);
+                setModal('contact');
+              }}
+              className="title-secondary-btn flex items-center justify-center gap-2 px-4 py-3.5 text-sm font-medium text-[#cfc7bc] bg-[#121721]/85 hover:bg-[#1a2130] border border-white/10 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Mail className="w-4 h-4 text-[#9ea7b4] shrink-0" />
+              <span>Contact Us</span>
+            </button>
+          </div>
         </div>
       </div>
 
       <div
         data-testid="title-controls-hint"
-        className="text-xs text-[#958d82] tracking-wide border-t border-white/10 pt-4"
+        className="title-controls-footer shrink-0 text-xs text-[#958d82] tracking-wide border-t border-white/10 pt-3"
       >
         {controlsHintText}
       </div>
@@ -209,9 +194,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Game Settings"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-[#04060a]/84 p-4"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#04060a]/84 p-3 sm:p-4"
         >
-          <div className="w-full max-w-md bg-[#0d1118] border border-white/14 rounded-lg p-6 shadow-2xl">
+          <div className="w-full max-w-md max-h-[calc(100dvh-24px)] overflow-y-auto bg-[#0d1118] border border-white/14 rounded-lg p-5 sm:p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-5">
               <h2 className="font-display text-3xl font-semibold text-[#f2ece3]">Settings</h2>
               <button
@@ -382,7 +367,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           aria-label="Privacy Policy"
           className="fixed inset-0 z-40 flex items-center justify-center bg-[#04060a]/84 p-4"
         >
-          <div className="w-full max-w-lg max-h-[84vh] overflow-y-auto bg-[#0d1118] border border-white/14 rounded-lg p-6 shadow-2xl">
+          <div className="w-full max-w-lg max-h-[calc(100dvh-24px)] overflow-y-auto bg-[#0d1118] border border-white/14 rounded-lg p-5 sm:p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/10">
               <div>
                 <p className="text-[11px] tracking-[0.2em] uppercase text-[#c5a36c]">
@@ -478,7 +463,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           aria-label="Contact Us"
           className="fixed inset-0 z-40 flex items-center justify-center bg-[#04060a]/84 p-4"
         >
-          <div className="w-full max-w-md bg-[#0d1118] border border-white/14 rounded-lg p-6 shadow-2xl">
+          <div className="w-full max-w-md max-h-[calc(100dvh-24px)] overflow-y-auto bg-[#0d1118] border border-white/14 rounded-lg p-5 sm:p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <p className="text-[11px] tracking-[0.2em] uppercase text-[#c5a36c]">

@@ -1,17 +1,15 @@
 import React from 'react';
-import { Volume2, VolumeX, Pause, Smartphone } from 'lucide-react';
+import { Volume2, VolumeX, Pause } from 'lucide-react';
 import { countClearedLocks, countTrainEscapeParts, ITEM_LABELS } from '../game/rules';
-import { GameHudState, TouchMode } from '../game/types';
+import { GameHudState } from '../game/types';
 import { ItemSvgIcon, PromptSvgIcon } from './ItemIcons';
 
 interface GameHUDProps {
   hud: GameHudState;
   muted: boolean;
-  touchMode: TouchMode;
   touchActive: boolean;
   onToggleMute: () => void;
   onPause: () => void;
-  onCycleTouchMode: () => void;
   onToggleTranquilizer: () => void;
   onThrow?: () => void;
   onRequestLock: () => void;
@@ -20,11 +18,9 @@ interface GameHUDProps {
 export const GameHUD: React.FC<GameHUDProps> = ({
   hud,
   muted,
-  touchMode,
   touchActive,
   onToggleMute,
   onPause,
-  onCycleTouchMode,
   onToggleTranquilizer,
   onThrow,
   onRequestLock,
@@ -83,21 +79,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
         {/* Top-Right: Compact Utility Actions */}
         <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onCycleTouchMode();
-            }}
-            aria-label={`Touch UI: ${touchMode}`}
-            className="flex items-center gap-1 h-9 sm:h-10 px-2 sm:px-3 rounded-md bg-[#0a0d13]/85 border border-white/12 text-[11px] sm:text-xs font-medium text-[#d8d0c5] hover:text-white hover:border-white/25 transition-colors cursor-pointer"
-          >
-            <Smartphone className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="hidden sm:inline">Touch:</span>
-            <span className="capitalize whitespace-nowrap">{touchMode}</span>
-          </button>
-
           <button
             type="button"
             tabIndex={-1}

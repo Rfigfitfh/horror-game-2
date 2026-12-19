@@ -15,8 +15,14 @@ import {
   MAX_THROWABLES,
   TRANQ_MAX_AMMO,
 } from './game/rules';
+import {
+  isSyntheticMouseMove,
+  isTouchFirstMobileOrTablet,
+  readBrowserDetectionEnv,
+  shouldEnableTouchOnTouchStart,
+} from './game/inputDetection';
 import { GameSettings, loadSettings, saveSettings } from './game/settings';
-import { GameHudState, TouchMode } from './game/types';
+import { GameHudState } from './game/types';
 import { unityAds } from './game/unityAds';
 import { useMenuRemoteNavigation } from './hooks/useMenuRemoteNavigation';
 
@@ -76,19 +82,16 @@ const INITIAL_HUD: GameHudState = {
   detectedInput: 'pc',
 };
 
-function detectTouchDevice(): boolean {
-  if (typeof window === 'undefined') return false;
-  return 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-}
-
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<HollowHouseEngine | null>(null);
+  const lastTouchMsRef = useRef(0);
 
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD);
   const [muted, setMuted] = useState(false);
-  const [touchMode, setTouchMode] = useState<TouchMode>('auto');
-  const [isTouchDevice, setIsTouchDevice] = useState(detectTouchDevice);
+  const [autoShowTouch, setAutoShowTouch] = useState<boolean>(() =>
+    isTouchFirstMobileOrTablet(readBrowserDetectionEnv())
+  );
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine
@@ -96,10 +99,70 @@ export default function App() {
   const [stillOfflineHint, setStillOfflineHint] = useState(false);
 
   useEffect(() => {
-    const onFirstTouch = () => setIsTouchDevice(true);
-    window.addEventListener('touchstart', onFirstTouch, { passive: true, once: true });
-    return () => window.removeEventListener('touchstart', onFirstTouch);
+    const syncFromDeviceEnv = () => {
+      setAutoShowTouch(isTouchFirstMobileOrTablet(readBrowserDetectionEnv()));
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 0) return;
+      lastTouchMsRef.current = performance.now();
+      if (shouldEnableTouchOnTouchStart(readBrowserDetectionEnv())) {
+        setAutoShowTouch(true);
+      }
+    };
+
+    const onKeyDown = () => {
+      setAutoShowTouch(false);
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      const caps = (e as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } })
+        .sourceCapabilities;
+      if (
+        isSyntheticMouseMove(
+          performance.now(),
+          lastTouchMsRef.current,
+          Boolean(caps?.firesTouchEvents)
+        )
+      ) {
+        return;
+      }
+      if (e.movementX !== 0 || e.movementY !== 0) {
+        setAutoShowTouch(false);
+      }
+    };
+
+    const onGamepadConnected = () => {
+      setAutoShowTouch(false);
+    };
+
+    let coarseQuery: MediaQueryList | null = null;
+    try {
+      coarseQuery = window.matchMedia?.('(pointer: coarse)') ?? null;
+      coarseQuery?.addEventListener?.('change', syncFromDeviceEnv);
+    } catch {
+      coarseQuery = null;
+    }
+
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('keydown', onKeyDown, { passive: true });
+    window.addEventListener('mousemove', onMouseMove, { passive: true });
+    window.addEventListener('gamepadconnected', onGamepadConnected);
+
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('gamepadconnected', onGamepadConnected);
+      coarseQuery?.removeEventListener?.('change', syncFromDeviceEnv);
+    };
   }, []);
+
+  useEffect(() => {
+    if (hud.detectedInput === 'gamepad' || hud.detectedInput === 'fire_tv') {
+      setAutoShowTouch(false);
+    }
+  }, [hud.detectedInput]);
 
   useEffect(() => {
     const handleOnline = () => {
@@ -203,10 +266,6 @@ export default function App() {
     engineRef.current?.returnToTitle();
   }, []);
 
-  const handleCycleTouchMode = useCallback(() => {
-    setTouchMode((prev) => (prev === 'auto' ? 'on' : prev === 'on' ? 'off' : 'auto'));
-  }, []);
-
   const handleRetryConnection = useCallback(() => {
     const online = typeof navigator === 'undefined' ? true : navigator.onLine;
     setIsOnline(online);
@@ -234,10 +293,8 @@ export default function App() {
 
   const showTouchControls =
     hud.phase === 'playing' &&
-    (touchMode === 'on' ||
-      (touchMode === 'auto' &&
-        (settings.controlMode === 'touch' ||
-          (settings.controlMode === 'auto' && isTouchDevice))));
+    (settings.controlMode === 'touch' ||
+      (settings.controlMode === 'auto' && autoShowTouch));
 
   const touchUseLabel = hud.isHiding
     ? 'Exit'
@@ -261,8 +318,6 @@ export default function App() {
       {hud.phase === 'title' && (
         <TitleScreen
           onStart={handleStart}
-          touchMode={touchMode}
-          onChangeTouchMode={setTouchMode}
           settings={settings}
           onChangeSettings={handleChangeSettings}
           detectedInput={hud.detectedInput}
@@ -282,11 +337,9 @@ export default function App() {
         <GameHUD
           hud={hud}
           muted={muted}
-          touchMode={touchMode}
           touchActive={showTouchControls}
           onToggleMute={handleToggleMute}
           onPause={handlePause}
-          onCycleTouchMode={handleCycleTouchMode}
           onToggleTranquilizer={() => engineRef.current?.toggleTranquilizerEquip()}
           onThrow={() => engineRef.current?.throwDistraction()}
           onRequestLock={() => engineRef.current?.requestPointerLock()}
