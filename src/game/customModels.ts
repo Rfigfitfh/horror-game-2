@@ -318,6 +318,21 @@ export class UndergroundMonsterController implements UndergroundMonsterRig {
   private activeAction: THREE.AnimationAction | null = null;
   private disposed = false;
 
+  // Death dissolve state (opacity fade + dark ash/smoke burst)
+  private dissolveTimer = -1;
+  private dissolved = false;
+  private readonly dissolveDuration = 1.8;
+  private dissolveMats: {
+    mat: THREE.Material & { opacity: number; transparent: boolean; depthWrite: boolean };
+    baseOpacity: number;
+    baseTransparent: boolean;
+    baseDepthWrite: boolean;
+  }[] = [];
+  private ashPoints: THREE.Points | null = null;
+  private ashPos: Float32Array | null = null;
+  private ashVel: Float32Array | null = null;
+  private ashMat: THREE.PointsMaterial | null = null;
+
   constructor(mats: MaterialLibrary) {
     const shadowDisc = new THREE.Mesh(
       new THREE.CircleGeometry(0.55, 20),
@@ -458,7 +473,140 @@ export class UndergroundMonsterController implements UndergroundMonsterRig {
     this.activeAction = action;
   }
 
+  public isDissolved(): boolean {
+    return this.dissolved;
+  }
+
+  public startDeathDissolve(): void {
+    if (this.dissolveTimer >= 0 || this.dissolved) return;
+    this.dissolveTimer = 0;
+
+    // Collect materials lazily and enable transparency for smooth fade
+    if (this.dissolveMats.length === 0) {
+      const seen = new Set<THREE.Material>();
+      this.modelAnchor.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const mesh = obj as THREE.Mesh;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          if (seen.has(m)) continue;
+          if ('opacity' in m && 'transparent' in m && 'depthWrite' in m) {
+            const fm = m as THREE.Material & {
+              opacity: number;
+              transparent: boolean;
+              depthWrite: boolean;
+            };
+            seen.add(m);
+            this.dissolveMats.push({
+              mat: fm,
+              baseOpacity: fm.opacity,
+              baseTransparent: fm.transparent,
+              baseDepthWrite: fm.depthWrite,
+            });
+          }
+        }
+      });
+    }
+    for (const s of this.dissolveMats) {
+      s.mat.transparent = true;
+      s.mat.depthWrite = false;
+    }
+
+    // Lazily create dark ash/smoke Points burst once and reuse on subsequent runs
+    const count = 84;
+    if (!this.ashPoints || !this.ashPos || !this.ashVel || !this.ashMat) {
+      this.ashPos = new Float32Array(count * 3);
+      this.ashVel = new Float32Array(count * 3);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(this.ashPos, 3));
+      this.ashMat = new THREE.PointsMaterial({
+        color: 0x3b3330,
+        size: 0.28,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+      this.ashPoints = new THREE.Points(geo, this.ashMat);
+      this.ashPoints.frustumCulled = false;
+      this.root.add(this.ashPoints);
+    }
+
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const r = 0.08 + Math.random() * 0.52;
+      this.ashPos[i * 3] = Math.cos(ang) * r;
+      this.ashPos[i * 3 + 1] = 0.1 + Math.random() * 1.45;
+      this.ashPos[i * 3 + 2] = Math.sin(ang) * r;
+
+      this.ashVel[i * 3] = Math.cos(ang) * (0.3 + Math.random() * 0.7);
+      this.ashVel[i * 3 + 1] = 0.65 + Math.random() * 1.5;
+      this.ashVel[i * 3 + 2] = Math.sin(ang) * (0.3 + Math.random() * 0.7);
+    }
+    const attr = this.ashPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+    attr.needsUpdate = true;
+    this.ashPoints.visible = true;
+    this.ashMat.opacity = 0.9;
+  }
+
+  public resetVisuals(): void {
+    this.dissolveTimer = -1;
+    this.dissolved = false;
+    this.root.visible = true;
+    this.modelAnchor.position.set(0, 0, 0);
+    this.modelAnchor.rotation.set(0, 0, 0);
+    this.modelAnchor.scale.set(1, 1, 1);
+    for (const s of this.dissolveMats) {
+      s.mat.opacity = s.baseOpacity;
+      s.mat.transparent = s.baseTransparent;
+      s.mat.depthWrite = s.baseDepthWrite;
+    }
+    if (this.ashPoints) {
+      this.ashPoints.visible = false;
+    }
+    if (this.ashMat) {
+      this.ashMat.opacity = 0;
+    }
+  }
+
   public update(dt: number, knockedOut: boolean): void {
+    if (this.dissolved) return;
+
+    if (this.dissolveTimer >= 0) {
+      this.dissolveTimer += dt;
+      const t = Math.min(1, this.dissolveTimer / this.dissolveDuration);
+      const fade = 1 - t;
+      const smooth = fade * fade;
+
+      this.modelAnchor.position.y = -t * 0.22;
+      this.modelAnchor.scale.set(1 + t * 0.08, Math.max(0.72, 1 - t * 0.14), 1 + t * 0.08);
+      for (const s of this.dissolveMats) {
+        s.mat.opacity = s.baseOpacity * smooth;
+      }
+
+      if (this.ashPoints && this.ashPos && this.ashVel && this.ashMat) {
+        const count = this.ashPos.length / 3;
+        for (let i = 0; i < count; i++) {
+          this.ashPos[i * 3] += this.ashVel[i * 3] * dt;
+          this.ashPos[i * 3 + 1] += this.ashVel[i * 3 + 1] * dt;
+          this.ashPos[i * 3 + 2] += this.ashVel[i * 3 + 2] * dt;
+          this.ashVel[i * 3 + 1] *= 0.98;
+        }
+        const attr = this.ashPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+        attr.needsUpdate = true;
+        this.ashMat.opacity = Math.max(0, 0.9 * (1 - t));
+      }
+
+      this.stunEffectGroup.visible = false;
+      this.mixer?.update(dt * Math.max(0.08, 1 - t));
+
+      if (t >= 1) {
+        this.dissolved = true;
+        if (this.ashPoints) this.ashPoints.visible = false;
+        this.root.visible = false;
+      }
+      return;
+    }
+
     if (knockedOut) {
       this.stunEffectGroup.visible = true;
       this.stunPulseTime += dt;
@@ -478,6 +626,8 @@ export class UndergroundMonsterController implements UndergroundMonsterRig {
   public dispose(): void {
     this.disposed = true;
     this.mixer?.stopAllAction();
+    this.ashPoints?.geometry.dispose();
+    this.ashMat?.dispose();
   }
 }
 

@@ -35,7 +35,7 @@ public class UnityAdsPlugin extends Plugin {
     @PluginMethod
     public void initialize(PluginCall call) {
         String gameId = call.getString("gameId", "800541801");
-        boolean testMode = call.getBoolean("testMode", true);
+        boolean testMode = call.getBoolean("testMode", false);
 
         if (initialized || UnityAds.isInitialized()) {
             initialized = true;

@@ -6,6 +6,7 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { OfflineOverlay } from './components/OfflineOverlay';
 import { TitleScreen } from './components/TitleScreen';
 import { TouchControls } from './components/TouchControls';
+import { TouchLayoutEditor } from './components/TouchLayoutEditor';
 import { HollowHouseEngine } from './game/HollowHouseEngine';
 import { ROOM_LABELS } from './game/houseLayout';
 import {
@@ -22,6 +23,11 @@ import {
   shouldEnableTouchOnTouchStart,
 } from './game/inputDetection';
 import { GameSettings, loadSettings, saveSettings } from './game/settings';
+import {
+  loadTouchLayout,
+  saveTouchLayout,
+  TouchLayoutConfig,
+} from './game/touchLayout';
 import { GameHudState } from './game/types';
 import { unityAds } from './game/unityAds';
 import { useMenuRemoteNavigation } from './hooks/useMenuRemoteNavigation';
@@ -76,6 +82,15 @@ const INITIAL_HUD: GameHudState = {
   statusMessage: null,
   bookOpen: false,
   clueNoteOpen: false,
+  activeClueKind: 'basement',
+  activeClueText: '',
+  startRoomUnlocked: false,
+  keypadOpen: false,
+  keypadUnlocked: false,
+  switchPuzzleCount: 0,
+  switchPuzzleSolved: false,
+  ghostRequestActive: false,
+  ghostQuestDone: false,
   basementSecretUnlocked: false,
   difficulty: 'easy',
   controlMode: 'auto',
@@ -93,6 +108,8 @@ export default function App() {
     isTouchFirstMobileOrTablet(readBrowserDetectionEnv())
   );
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
+  const [touchLayout, setTouchLayout] = useState<TouchLayoutConfig>(() => loadTouchLayout());
+  const [editorOpen, setEditorOpen] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine
   );
@@ -218,6 +235,7 @@ export default function App() {
     );
     engineRef.current = engine;
     engine.setOfflineBlocked(!navigator.onLine);
+    engine.setTouchLookSensitivity(loadTouchLayout().lookSensitivity);
 
     return () => {
       engine.dispose();
@@ -225,10 +243,21 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    engineRef.current?.setTouchLookSensitivity(touchLayout.lookSensitivity);
+  }, [touchLayout.lookSensitivity]);
+
   const handleChangeSettings = useCallback((next: GameSettings) => {
     const saved = saveSettings(next);
     setSettings(saved);
     engineRef.current?.applySettings(saved);
+  }, []);
+
+  const handleSaveTouchLayout = useCallback((next: TouchLayoutConfig) => {
+    const saved = saveTouchLayout(next);
+    setTouchLayout(saved);
+    engineRef.current?.setTouchLookSensitivity(saved.lookSensitivity);
+    setEditorOpen(false);
   }, []);
 
   const handleToggleMute = useCallback(() => {
@@ -273,28 +302,29 @@ export default function App() {
   }, []);
 
   const menuOverlayOpen =
+    editorOpen ||
     hud.phase === 'paused' ||
     hud.phase === 'gameover' ||
-    (hud.phase === 'playing' && (hud.bookOpen || hud.clueNoteOpen));
+    (hud.phase === 'playing' && (hud.bookOpen || hud.clueNoteOpen || hud.keypadOpen));
 
   useMenuRemoteNavigation({
     enabled: menuOverlayOpen,
-    onBack:
-      hud.phase === 'paused'
+    onBack: editorOpen
+      ? () => setEditorOpen(false)
+      : hud.phase === 'paused'
         ? handleResume
         : hud.phase === 'gameover'
           ? handleMainMenu
           : hud.phase === 'playing' && hud.bookOpen
             ? () => engineRef.current?.closeBookOfEscape()
-            : hud.phase === 'playing' && hud.clueNoteOpen
-              ? () => engineRef.current?.closeClueNote()
-              : undefined,
+            : hud.phase === 'playing' && hud.keypadOpen
+              ? () => engineRef.current?.closeKeypad()
+              : hud.phase === 'playing' && hud.clueNoteOpen
+                ? () => engineRef.current?.closeClueNote()
+                : undefined,
   });
 
-  const showTouchControls =
-    hud.phase === 'playing' &&
-    (settings.controlMode === 'touch' ||
-      (settings.controlMode === 'auto' && autoShowTouch));
+  const showTouchControls = hud.phase === 'playing' && autoShowTouch;
 
   const touchUseLabel = hud.isHiding
     ? 'Exit'
@@ -320,6 +350,7 @@ export default function App() {
           onStart={handleStart}
           settings={settings}
           onChangeSettings={handleChangeSettings}
+          onOpenCustomizeControls={() => setEditorOpen(true)}
           detectedInput={hud.detectedInput}
         />
       )}
@@ -346,8 +377,9 @@ export default function App() {
         />
       )}
 
-      {showTouchControls && (
+      {showTouchControls && !editorOpen && (
         <TouchControls
+          layout={touchLayout}
           onMove={(x, y) => engineRef.current?.setTouchMove(x, y)}
           onLookDelta={(dx, dy) => engineRef.current?.addTouchLook(dx, dy)}
           onLookStick={(x, y) => engineRef.current?.setTouchLookStick(x, y)}
@@ -373,13 +405,26 @@ export default function App() {
 
       <GameModals
         hud={hud}
+        settings={settings}
+        onChangeSettings={handleChangeSettings}
+        onOpenCustomizeControls={() => setEditorOpen(true)}
         onResume={handleResume}
         onRestart={handleStart}
         onMainMenu={handleMainMenu}
         onCloseBook={() => engineRef.current?.closeBookOfEscape()}
         onCloseClueNote={() => engineRef.current?.closeClueNote()}
+        onCloseKeypad={() => engineRef.current?.closeKeypad()}
+        onSubmitKeypad={(code) => engineRef.current?.submitKeypadCode(code) ?? false}
         onSkipCutscene={handleSkipCutscene}
       />
+
+      {editorOpen && (
+        <TouchLayoutEditor
+          initialLayout={touchLayout}
+          onSave={handleSaveTouchLayout}
+          onClose={() => setEditorOpen(false)}
+        />
+      )}
 
       {!isOnline && (
         <OfflineOverlay onRetry={handleRetryConnection} stillOffline={stillOfflineHint} />

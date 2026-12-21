@@ -212,7 +212,21 @@ export const ItemSvgIcon: React.FC<{ item: ItemType; className?: string }> = ({
           />
         </svg>
       );
+    case 'ghost_teddy':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+          <circle cx="7.5" cy="6.8" r="2.3" fill="#8b684e" stroke="#cdb092" strokeWidth="1.2" />
+          <circle cx="16.5" cy="6.8" r="2.3" fill="#8b684e" stroke="#cdb092" strokeWidth="1.2" />
+          <circle cx="12" cy="10.2" r="4.2" fill="#9a7457" stroke="#d4b898" strokeWidth="1.2" />
+          <ellipse cx="12" cy="17.2" rx="4.6" ry="4" fill="#8b684e" stroke="#cdb092" strokeWidth="1.2" />
+          <ellipse cx="12" cy="17.5" rx="2.4" ry="2.2" fill="#ceb396" />
+          <circle cx="10.5" cy="9.4" r="0.8" fill="#14181e" />
+          <circle cx="13.5" cy="9.4" r="0.8" fill="#14181e" />
+          <path d="M9.5 13.7H14.5" stroke="#62b7c7" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
     case 'master_key':
+    case 'start_room_key':
     case 'gun_cabinet_key':
     case 'basement_secret_key':
     case 'skeleton_key':
@@ -220,13 +234,15 @@ export const ItemSvgIcon: React.FC<{ item: ItemType; className?: string }> = ({
       const color =
         item === 'master_key'
           ? '#e0b861'
-          : item === 'gun_cabinet_key'
-            ? '#64d2ff'
-            : item === 'basement_secret_key'
-              ? '#64d898'
-              : item === 'skeleton_key'
-                ? '#e4dfd3'
-                : '#b96b45';
+          : item === 'start_room_key'
+            ? '#f0c97a'
+            : item === 'gun_cabinet_key'
+              ? '#64d2ff'
+              : item === 'basement_secret_key'
+                ? '#64d898'
+                : item === 'skeleton_key'
+                  ? '#e4dfd3'
+                  : '#b96b45';
       return (
         <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
           <circle cx="7.5" cy="14.5" r="3.8" stroke={color} strokeWidth="2" />

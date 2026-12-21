@@ -35,8 +35,10 @@ import {
   PLAYER_SPAWN,
   ROOF_YARD_LIFT,
   ROOFTOP_Y,
+  SECOND_FLOOR_Y,
   STAIRS,
   STALKER_SPAWN,
+  THIRD_FLOOR_Y,
   TRAIN_RAILCAR_POS,
   TUNNEL_PATROL_WAYPOINTS,
   UPPER_Y,
@@ -65,14 +67,17 @@ import {
   computeVisionRange,
   countClearedLocks,
   countTrainEscapeParts,
+  createAntiLoopTracker,
   createInitialFreightLift,
   createInitialLocks,
   createInitialTrainEscape,
   createInitialYardGate,
   ENRAGE_SPEED_MULTIPLIER,
+  ESCAPE_ITEM_TYPES,
   evaluatePaintingProximityTrigger,
   findNearestWaypoint,
   findWaypointPath,
+  generateKeypadCode,
   getLiftDynamicColliders,
   getReloadedAmmoCount,
   getRushSpeed,
@@ -86,7 +91,11 @@ import {
   isTargetInFrontCone,
   lerpAngle,
   normalizeAngleDiff,
+  pressSwitchPuzzle,
+  recordAntiLoopSample,
   selectLookAheadTargetIndex,
+  SWITCH_PUZZLE_ORDER,
+  verifyKeypadCode,
   ZOMBIE_TURN_RATE_CHASE,
   ZOMBIE_TURN_RATE_PATROL,
   isThrowableItem,
@@ -142,8 +151,10 @@ test('expanded estate vertical levels provide realistic 3.4m+ room heights', () 
   assert.equal(BASEMENT_Y, -3.65);
   assert.equal(GROUND_Y, 0);
   assert.equal(UPPER_Y, 3.65);
-  assert.equal(ATTIC_Y, 7.3);
-  assert.equal(ROOFTOP_Y, 10.5);
+  assert.equal(SECOND_FLOOR_Y, 7.3);
+  assert.equal(THIRD_FLOOR_Y, 10.95);
+  assert.equal(ATTIC_Y, 14.6);
+  assert.equal(ROOFTOP_Y, 17.8);
 });
 
 test('player spawns on open upper floor facing away from walls', () => {
@@ -165,7 +176,7 @@ test('player spawns on open upper floor facing away from walls', () => {
   assert.ok(Math.abs(resolved.z - forwardZ) < 0.05);
 });
 
-test('staircases smoothly transition across basement, ground, upper, attic, and rooftop', () => {
+test('staircases smoothly transition across basement, ground, upper, 2nd, 3rd, attic, and rooftop', () => {
   assert.equal(floorHeightAt(0, -3.5, GROUND_Y), GROUND_Y);
   const midMain = floorHeightAt(0, -7.0, GROUND_Y);
   assert.ok(midMain > 1.6 && midMain < 2.1);
@@ -177,13 +188,23 @@ test('staircases smoothly transition across basement, ground, upper, attic, and 
   assert.equal(floorHeightAt(7.5, -10.8, BASEMENT_Y), BASEMENT_Y);
 
   assert.equal(floorHeightAt(3.3, -6.0, UPPER_Y), UPPER_Y);
-  const midAttic = floorHeightAt(3.3, -8.25, UPPER_Y);
-  assert.ok(midAttic > 5.0 && midAttic < 5.9);
+  const midSecond = floorHeightAt(3.3, -8.25, UPPER_Y);
+  assert.ok(midSecond > 5.0 && midSecond < 5.9);
+  assert.equal(floorHeightAt(3.3, -10.5, SECOND_FLOOR_Y), SECOND_FLOOR_Y);
+
+  assert.equal(floorHeightAt(-3.2, -6.0, SECOND_FLOOR_Y), SECOND_FLOOR_Y);
+  const midThird = floorHeightAt(-3.2, -8.25, SECOND_FLOOR_Y);
+  assert.ok(midThird > 8.6 && midThird < 9.6);
+  assert.equal(floorHeightAt(-3.2, -10.5, THIRD_FLOOR_Y), THIRD_FLOOR_Y);
+
+  assert.equal(floorHeightAt(3.3, -6.0, THIRD_FLOOR_Y), THIRD_FLOOR_Y);
+  const midAttic = floorHeightAt(3.3, -8.25, THIRD_FLOOR_Y);
+  assert.ok(midAttic > 12.2 && midAttic < 13.3);
   assert.equal(floorHeightAt(3.3, -10.5, ATTIC_Y), ATTIC_Y);
 
   assert.equal(floorHeightAt(-5.6, -5.5, ATTIC_Y), ATTIC_Y);
   const midRoof = floorHeightAt(-5.6, -8.0, ATTIC_Y);
-  assert.ok(midRoof > 8.5 && midRoof < 9.3);
+  assert.ok(midRoof > 15.8 && midRoof < 16.6);
   assert.equal(floorHeightAt(-5.6, -10.5, ROOFTOP_Y), ROOFTOP_Y);
 });
 
@@ -294,9 +315,26 @@ test('randomized item spawns fill every drawer, include house/yard/tunnel loot, 
       assert.notEqual(c.room, 'train_tunnel');
     }
 
-    const masterPlace = placements.find((p) => p.item === 'master_key')!;
-    const masterContainer = containerMap.get(masterPlace.containerId)!;
-    assert.notEqual(masterContainer.room, 'train_tunnel');
+    // master_key is reserved exclusively as the Ghost Room reward (never spawned in a container)
+    const masterPlace = placements.find((p) => p.item === 'master_key');
+    assert.equal(masterPlace, undefined, 'master_key must be reserved for Ghost Room reward');
+
+    // start_room_key must sit inside a closed Master Bedroom drawer
+    const startKeyPlace = placements.find((p) => p.item === 'start_room_key')!;
+    assert.ok(startKeyPlace, 'start_room_key must spawn');
+    const startKeyContainer = containerMap.get(startKeyPlace.containerId)!;
+    assert.equal(startKeyContainer.room, 'master_bedroom');
+    assert.equal(startKeyContainer.kind, 'drawer');
+
+    // bolt_cutters must sit inside the 3rd-floor keypad safe
+    const cuttersPlace = placements.find((p) => p.item === 'bolt_cutters')!;
+    assert.equal(cuttersPlace.containerId, 'c_keypad_safe');
+
+    // Every escape item must be strictly unique (max 1 copy)
+    for (const esc of ESCAPE_ITEM_TYPES) {
+      const count = placements.filter((p) => p.item === esc).length;
+      assert.ok(count <= 1, `Escape item ${esc} duplicated (${count} copies)`);
+    }
   }
 });
 
@@ -559,24 +597,24 @@ test('walls block line of sight between rooms', () => {
   assert.equal(blocked, false);
 });
 
-test('Zombie speeds (Easy 1.05/1.65 & Hard 1.30/2.05 m/s & +25% Enrage Mode), Enrage triggers, 44-52s rest, and 5-day loop', () => {
-  assert.equal(getStalkerSpeed('PATROL', 1, false, 'easy'), 1.05);
-  assert.equal(getStalkerSpeed('INVESTIGATE', 1, false, 'easy'), 1.05);
-  assert.equal(getStalkerSpeed('CHASE', 1, false, 'easy'), 1.65);
-  assert.equal(getRushSpeed(false, 'easy'), 1.65);
-  assert.equal(getStalkerSpeed('PATROL', 1, false, 'hard'), 1.30);
-  assert.equal(getStalkerSpeed('INVESTIGATE', 1, false, 'hard'), 1.30);
-  assert.equal(getStalkerSpeed('CHASE', 1, false, 'hard'), 2.05);
-  assert.equal(getRushSpeed(false, 'hard'), 2.05);
+test('Zombie speeds (Easy 1.35/2.25 & Hard 1.75/2.85 m/s & +25% Enrage Mode), Enrage triggers, 44-52s rest, and 5-day loop', () => {
+  assert.equal(getStalkerSpeed('PATROL', 1, false, 'easy'), 1.35);
+  assert.equal(getStalkerSpeed('INVESTIGATE', 1, false, 'easy'), 1.35);
+  assert.equal(getStalkerSpeed('CHASE', 1, false, 'easy'), 2.25);
+  assert.equal(getRushSpeed(false, 'easy'), 2.25);
+  assert.equal(getStalkerSpeed('PATROL', 1, false, 'hard'), 1.75);
+  assert.equal(getStalkerSpeed('INVESTIGATE', 1, false, 'hard'), 1.75);
+  assert.equal(getStalkerSpeed('CHASE', 1, false, 'hard'), 2.85);
+  assert.equal(getRushSpeed(false, 'hard'), 2.85);
   assert.equal(getStalkerSpeed('KNOCKED_OUT', 1, false), 0);
 
   assert.equal(ENRAGE_SPEED_MULTIPLIER, 1.25);
-  assert.ok(Math.abs(getStalkerSpeed('PATROL', 1, true, 'easy') - 1.05 * 1.25) < 1e-6);
-  assert.ok(Math.abs(getStalkerSpeed('CHASE', 1, true, 'easy') - 1.65 * 1.25) < 1e-6);
-  assert.ok(Math.abs(getRushSpeed(true, 'easy') - 1.65 * 1.25) < 1e-6);
-  assert.ok(Math.abs(getStalkerSpeed('PATROL', 1, true, 'hard') - 1.30 * 1.25) < 1e-6);
-  assert.ok(Math.abs(getStalkerSpeed('CHASE', 1, true, 'hard') - 2.05 * 1.25) < 1e-6);
-  assert.ok(Math.abs(getRushSpeed(true, 'hard') - 2.05 * 1.25) < 1e-6);
+  assert.ok(Math.abs(getStalkerSpeed('PATROL', 1, true, 'easy') - 1.35 * 1.25) < 1e-6);
+  assert.ok(Math.abs(getStalkerSpeed('CHASE', 1, true, 'easy') - 2.25 * 1.25) < 1e-6);
+  assert.ok(Math.abs(getRushSpeed(true, 'easy') - 2.25 * 1.25) < 1e-6);
+  assert.ok(Math.abs(getStalkerSpeed('PATROL', 1, true, 'hard') - 1.75 * 1.25) < 1e-6);
+  assert.ok(Math.abs(getStalkerSpeed('CHASE', 1, true, 'hard') - 2.85 * 1.25) < 1e-6);
+  assert.ok(Math.abs(getRushSpeed(true, 'hard') - 2.85 * 1.25) < 1e-6);
   assert.equal(GRANNY_KNOCKOUT_DURATION, 10);
 
   // Enrage triggers on master_key, rusty_key, or completing final escape item
@@ -737,8 +775,8 @@ test('resolveStepCollision prevents fast-step tunneling through interior walls a
   assert.ok(passable.x < -5.1, `Open door should allow passing through, got x=${passable.x}`);
 });
 
-test('all 13 paintings mount flush at eye level against solid walls without overlapping doors or windows', () => {
-  assert.equal(PAINTING_CONFIGS.length, 13);
+test('all 18 paintings mount flush at eye level against solid walls without overlapping doors or windows', () => {
+  assert.equal(PAINTING_CONFIGS.length, 18);
 
   for (const p of PAINTING_CONFIGS) {
     assert.ok(Math.abs(p.y - (p.floorY + 1.65)) < 1e-4, `${p.id} must sit at floorY + 1.65`);
@@ -1201,7 +1239,7 @@ test('Sleep-first (44-52s) -> Wake -> Brief Room-Check -> Return to Bed, plus 3.
   assert.equal(nearDrop, true);
   assert.equal(ai.state, 'INVESTIGATE', 'Dropping an item within 5.5m must alert zombie');
   assert.equal(ai.isFastRushing(), true);
-  assert.equal(ai.getCurrentMoveSpeed(1), 1.65, 'Easy mode drop investigation must move at 1.65 m/s');
+  assert.equal(ai.getCurrentMoveSpeed(1), 2.25, 'Easy mode drop investigation must move at 2.25 m/s');
 });
 
 test('360-degree 14m proximity detects player behind zombie without LOS obstruction, and item drop/throw triggers fast rush', () => {
@@ -1266,8 +1304,8 @@ test('360-degree 14m proximity detects player behind zombie without LOS obstruct
     source: 'throw',
   });
   assert.equal(ai.isFastRushing(), true);
-  assert.equal(ai.getCurrentMoveSpeed(1, 'easy'), 1.65);
-  assert.equal(ai.getCurrentMoveSpeed(1, 'hard'), 2.05);
+  assert.equal(ai.getCurrentMoveSpeed(1, 'easy'), 2.25);
+  assert.equal(ai.getCurrentMoveSpeed(1, 'hard'), 2.85);
 
   ai.update(
     0.05,
@@ -1286,7 +1324,7 @@ test('360-degree 14m proximity detects player behind zombie without LOS obstruct
       d.targetOpen = 1;
     }
   );
-  assert.ok(Math.abs(ai.getCurrentMoveSpeed(1) - 1.65 * 1.25) < 1e-6);
+  assert.ok(Math.abs(ai.getCurrentMoveSpeed(1) - 2.25 * 1.25) < 1e-6);
 });
 
 test('StalkerAI traverses BASEMENT_STAIR, ATTIC_STAIR, and ROOF_STAIR cleanly without lingering', () => {
@@ -1318,13 +1356,13 @@ test('StalkerAI traverses BASEMENT_STAIR, ATTIC_STAIR, and ROOF_STAIR cleanly wi
     assert.ok(ai.pos.y <= BASEMENT_Y + 0.2, `Expected zombie down basement stairs, got y=${ai.pos.y}`);
   }
 
-  // 2. Upper Hall -> Attic -> Rooftop via ATTIC_STAIR & ROOF_STAIR
+  // 2. Upper Hall -> 2F -> 3F -> Attic -> Rooftop via all upper staircases
   {
     const { rig, audio, doors } = createStubRigAndAudio();
     const ai = new StalkerAI(rig, audio);
     ai.reset({ x: 3.3, y: UPPER_Y, z: -5.2, yaw: Math.PI, room: 'upper_hall' }, false);
     ai.silentlyDispatchToRoom({ x: -2.0, y: ROOFTOP_Y, z: 1.5 });
-    for (let i = 0; i < 640; i++) {
+    for (let i = 0; i < 1600; i++) {
       tickDoors(doors, 0.05);
       ai.update(
         0.05,
@@ -1378,7 +1416,7 @@ test('Underground stairwell & doors are >= 2.4m wide with >= 3.0m vertical ceili
 
 test('Physical falling painting trap triggers only on front side (0.65m), emits 5.5m painting noise, and investigates within 5.5m', () => {
   assert.equal(ZOMBIE_PAINTING_NOISE_RADIUS, 5.5);
-  assert.equal(ZOMBIE_RUSH_SPEED, 1.65);
+  assert.equal(ZOMBIE_RUSH_SPEED, 2.25);
   const paintNoise = computeSoundRadius('painting', false);
   assert.equal(paintNoise.radius, 5.5);
 
@@ -1404,7 +1442,7 @@ test('Physical falling painting trap triggers only on front side (0.65m), emits 
   assert.equal(ai.onNoiseHeard({ x: 0, y: GROUND_Y, z: 2.0, ...paintNoise, source: 'painting' }), true);
   assert.equal(ai.state, 'INVESTIGATE');
   assert.equal(ai.isFastRushing(), true);
-  assert.equal(ai.getCurrentMoveSpeed(1), 1.65);
+  assert.equal(ai.getCurrentMoveSpeed(1), 2.25);
 });
 
 test('7.5s room-stay hunter timer silently dispatches zombie and heartbeat pulse reacts within 12m', () => {
@@ -1419,8 +1457,8 @@ test('7.5s room-stay hunter timer silently dispatches zombie and heartbeat pulse
   ai.silentlyDispatchToRoom({ x: -7.5, y: GROUND_Y, z: -4.5 });
   assert.equal(ai.state, 'INVESTIGATE');
   assert.equal(ai.isFastRushing(), false);
-  assert.equal(ai.getCurrentMoveSpeed(1, 'easy'), 1.05);
-  assert.equal(ai.getCurrentMoveSpeed(1, 'hard'), 1.30);
+  assert.equal(ai.getCurrentMoveSpeed(1, 'easy'), 1.35);
+  assert.equal(ai.getCurrentMoveSpeed(1, 'hard'), 1.75);
 
   let maxNearPulse = 0;
   let nearIntensity = 0;
@@ -1559,10 +1597,10 @@ test('Upper Gallery staircase railing blocks right-side leap and routes zombie a
 });
 
 test('Sleep-first ratio (~80%), zero hall/stair waiting, and Hiding Reset returns zombie directly to bed', () => {
-  assert.equal(ZOMBIE_PATROL_SPEED, 1.05);
-  assert.equal(ZOMBIE_CHASE_SPEED, 1.65);
-  assert.equal(ZOMBIE_HARD_PATROL_SPEED, 1.30);
-  assert.equal(ZOMBIE_HARD_CHASE_SPEED, 2.05);
+  assert.equal(ZOMBIE_PATROL_SPEED, 1.35);
+  assert.equal(ZOMBIE_CHASE_SPEED, 2.25);
+  assert.equal(ZOMBIE_HARD_PATROL_SPEED, 1.75);
+  assert.equal(ZOMBIE_HARD_CHASE_SPEED, 2.85);
   const avgRest = (ZOMBIE_REST_MIN_SECONDS + ZOMBIE_REST_MAX_SECONDS) * 0.5;
   const avgRoam = (ZOMBIE_ROAM_MIN_SECONDS + ZOMBIE_ROAM_MAX_SECONDS) * 0.5;
   const sleepFraction = avgRest / (avgRest + avgRoam);
@@ -1618,10 +1656,10 @@ test('AlertAudioGate enforces single-instance playback and 6-second cooldown loc
   assert.equal(gate.tryTrigger(16.1), true, 'Alert trigger succeeds cleanly after 6s cooldown');
 });
 
-test('Rooftop-to-Yard freight lift moves smoothly between y=10.5 and y=0 with safety gate colliders', () => {
+test('Rooftop-to-Yard freight lift moves smoothly between y=17.8 and y=0 with safety gate colliders', () => {
   const lift = createInitialFreightLift();
   assert.equal(lift.currentY, ROOF_YARD_LIFT.topY);
-  assert.equal(ROOF_YARD_LIFT.topY, 10.5);
+  assert.equal(ROOF_YARD_LIFT.topY, 17.8);
   assert.equal(ROOF_YARD_LIFT.bottomY, 0);
 
   // Top dock seals yard entry, leaves rooftop entry open
@@ -1845,7 +1883,7 @@ test('Basement Secret Door, Hidden Lower Vault, basement_secret_key spawn, and c
   );
 });
 
-test('Easy (1.05/1.65) & Hard (1.30/2.05) zombie speeds, proportional Walking.fbx timeScale, and strict 5.5m hearing cutoff', () => {
+test('Easy (1.35/2.25) & Hard (1.75/2.85) zombie speeds, proportional Walking.fbx timeScale, and strict 5.5m hearing cutoff', () => {
   assert.equal(ZOMBIE_SOUND_HEAR_RADIUS, 5.5);
   assert.equal(ZOMBIE_MAX_SOUND_HEAR_RADIUS, 6.0);
   assert.equal(ZOMBIE_NOISE_INVESTIGATE_RADIUS, 5.5);
@@ -1890,7 +1928,7 @@ test('Easy (1.05/1.65) & Hard (1.30/2.05) zombie speeds, proportional Walking.fb
   ai.state = 'PATROL';
   ai.pos = { x: 0, y: GROUND_Y, z: 8.5 };
 
-  // Easy Patrol -> 1.05 m/s -> proportional timeScale = 1.05 / naturalWalk
+  // Easy Patrol -> 1.35 m/s -> proportional timeScale = 1.35 / naturalWalk
   recordedScales.length = 0;
   for (let i = 0; i < 90; i++) {
     ai.update(
@@ -1913,11 +1951,11 @@ test('Easy (1.05/1.65) & Hard (1.30/2.05) zombie speeds, proportional Walking.fb
   const easyWalkCall = [...recordedScales].reverse().find((r) => r.state === 'walk');
   assert.ok(easyWalkCall, 'Expected walk state during Easy patrol');
   assert.ok(
-    Math.abs(easyWalkCall!.timeScale - 1.05 / naturalWalk) < 1e-6,
-    `Expected proportional Easy walk timeScale ${1.05 / naturalWalk}, got ${easyWalkCall!.timeScale}`
+    Math.abs(easyWalkCall!.timeScale - 1.35 / naturalWalk) < 1e-6,
+    `Expected proportional Easy walk timeScale ${1.35 / naturalWalk}, got ${easyWalkCall!.timeScale}`
   );
 
-  // Hard Patrol -> 1.30 m/s -> proportional timeScale = 1.30 / naturalWalk
+  // Hard Patrol -> 1.75 m/s -> proportional timeScale = 1.75 / naturalWalk
   recordedScales.length = 0;
   for (let i = 0; i < 5; i++) {
     ai.update(
@@ -1940,14 +1978,14 @@ test('Easy (1.05/1.65) & Hard (1.30/2.05) zombie speeds, proportional Walking.fb
   const hardWalkCall = [...recordedScales].reverse().find((r) => r.state === 'walk');
   assert.ok(hardWalkCall, 'Expected walk state during Hard patrol');
   assert.ok(
-    Math.abs(hardWalkCall!.timeScale - 1.30 / naturalWalk) < 1e-6,
-    `Expected proportional Hard walk timeScale ${1.30 / naturalWalk}, got ${hardWalkCall!.timeScale}`
+    Math.abs(hardWalkCall!.timeScale - 1.75 / naturalWalk) < 1e-6,
+    `Expected proportional Hard walk timeScale ${1.75 / naturalWalk}, got ${hardWalkCall!.timeScale}`
   );
 
   // Easy & Hard Chase speeds + proportional timeScale
   ai.state = 'CHASE';
-  assert.equal(ai.getCurrentMoveSpeed(1, 'easy'), 1.65);
-  assert.equal(ai.getCurrentMoveSpeed(1, 'hard'), 2.05);
+  assert.equal(ai.getCurrentMoveSpeed(1, 'easy'), 2.25);
+  assert.equal(ai.getCurrentMoveSpeed(1, 'hard'), 2.85);
 
   // Strict 5.5m sound cutoff across all loud sources even if caller passes large radius
   const stalkerPos = { x: 0, y: GROUND_Y, z: 0 };
@@ -2120,7 +2158,7 @@ test('Unity Ads config uses exact IDs, safe web no-ops, audio pause/restore on f
   assert.equal(UNITY_BANNER_PLACEMENT, 'BP_Banner_Android');
   assert.equal(UNITY_INTERSTITIAL_PLACEMENT, 'BP_Interstitial_Android');
   assert.equal(UNITY_REWARDED_PLACEMENT, 'BP_Rewarded_Android');
-  assert.equal(UNITY_TEST_MODE, true);
+  assert.equal(UNITY_TEST_MODE, false);
 
   // 1. Web preview (!isNativePlatform) safely no-ops without calling native plugin
   const webCalls: string[] = [];
@@ -2207,7 +2245,7 @@ test('Unity Ads config uses exact IDs, safe web no-ops, audio pause/restore on f
   });
 
   await nativeAds.showBanner();
-  assert.ok(events.includes('init:800541801:true'));
+  assert.ok(events.includes('init:800541801:false'));
   assert.ok(events.includes('banner:show:BP_Banner_Android'));
   await nativeAds.hideBanner();
   assert.ok(events.includes('banner:hide'));
@@ -2429,3 +2467,165 @@ test('Automatic touch UI detection enables only touch-first mobile/tablet, hides
   assert.equal(appSrc.includes('touchMode'), false);
   assert.equal(typesSrc.includes('TouchMode'), false);
 });
+
+test('Upgrade suite: rooftop descent, anti-loop tracker, 4-digit keypad, 3-switch puzzle, and 7-level A* connectivity', () => {
+  // 1. Keypad code generator & verifier
+  const code = generateKeypadCode();
+  assert.match(code, /^\d{4}$/);
+  assert.equal(verifyKeypadCode(code, code), true);
+  assert.equal(verifyKeypadCode(code === '0000' ? '9999' : '0000', code), false);
+
+  // 2. 3-switch order puzzle (SWITCH_PUZZLE_ORDER = [0, 2, 1])
+  assert.deepEqual(SWITCH_PUZZLE_ORDER, [0, 2, 1]);
+  assert.deepEqual(pressSwitchPuzzle(0, 1), { nextStep: 0, solved: false, reset: true });
+  assert.deepEqual(pressSwitchPuzzle(0, 0), { nextStep: 1, solved: false, reset: false });
+  assert.deepEqual(pressSwitchPuzzle(1, 2), { nextStep: 2, solved: false, reset: false });
+  assert.deepEqual(pressSwitchPuzzle(2, 1), { nextStep: 3, solved: true, reset: false });
+
+  // 3. Anti-loop / stuck watchdog detects stalled oscillation within ~1.5s
+  const tracker = createAntiLoopTracker();
+  assert.equal(recordAntiLoopSample(tracker, 0.0, { x: 0, y: 0, z: 0 }, 'wp_a').stuck, false);
+  assert.equal(recordAntiLoopSample(tracker, 0.5, { x: 0.08, y: 0, z: 0.02 }, 'wp_a').stuck, false);
+  assert.equal(recordAntiLoopSample(tracker, 1.0, { x: 0.1, y: 0, z: 0.05 }, 'wp_a').stuck, false);
+  assert.equal(recordAntiLoopSample(tracker, 1.5, { x: 0.12, y: 0, z: 0.02 }, 'wp_a').stuck, true);
+
+  // 4. Full A* connectivity from Master Bedroom across 2F, 3F, Ghost Room, Attic & Rooftop
+  const pathToGhost = findWaypointPath('wp_master_mid', 'wp_ghost_mid');
+  assert.ok(pathToGhost.length > 3, 'Must route cleanly from Master Bedroom to Ghost Room');
+  const pathToRoof = findWaypointPath('wp_ghost_mid', 'wp_roof_top');
+  assert.ok(pathToRoof.length > 3, 'Must route cleanly from Ghost Room to Rooftop');
+
+  // 5. Zombie reliably descends from Rooftop down ROOF_STAIR into Attic
+  const { rig, audio, doors } = createStubRigAndAudio();
+  const ai = new StalkerAI(rig, audio);
+  ai.reset({ x: -2.0, y: ROOFTOP_Y, z: 1.5, yaw: Math.PI, room: 'rooftop' }, false);
+  ai.silentlyDispatchToRoom({ x: -1.5, y: ATTIC_Y, z: -8.2 });
+  for (let i = 0; i < 640; i++) {
+    tickDoors(doors, 0.05);
+    ai.update(
+      0.05,
+      {
+        playerPos: { x: 0, y: GROUND_Y, z: 8.8 },
+        playerEyeY: GROUND_Y + 1.65,
+        playerCrouching: false,
+        playerHidingSpotId: null,
+        day: 1,
+        yardShedUnlocked: false,
+        startRoomUnlocked: true,
+      },
+      doors,
+      (d) => {
+        d.targetOpen = 1;
+      }
+    );
+    if (ai.pos.y <= ATTIC_Y + 0.18) break;
+  }
+  assert.ok(
+    ai.pos.y <= ATTIC_Y + 0.25,
+    `Expected zombie to descend from Rooftop (${ROOFTOP_Y}) to Attic (${ATTIC_Y}), got y=${ai.pos.y}`
+  );
+});
+
+test('Mobile touch layout has zero overlap across landscape screens, clamps safely, and wires Customize Controls editor', async () => {
+  const {
+    DEFAULT_TOUCH_LAYOUT,
+    TOUCH_CONTROL_IDS,
+    clampTouchControlPos,
+    findOverlappingControls,
+    sanitizeTouchLayout,
+  } = await import('./touchLayout');
+
+  // Zero overlap with >= 12px gap across tight phone to tablet landscape sizes
+  for (const [w, h] of [
+    [667, 375],
+    [844, 390],
+    [915, 412],
+    [1024, 768],
+  ]) {
+    const overlaps = findOverlappingControls(DEFAULT_TOUCH_LAYOUT, w, h, 12);
+    assert.deepEqual(
+      overlaps,
+      [],
+      `Expected zero overlapping controls at ${w}x${h}, found ${JSON.stringify(overlaps)}`
+    );
+  }
+
+  // Clamping keeps dragged controls safely inside viewport bounds
+  for (const id of TOUCH_CONTROL_IDS) {
+    const topLeft = clampTouchControlPos({ x: -1, y: -1 }, id, 1.4, 667, 375);
+    const botRight = clampTouchControlPos({ x: 2, y: 2 }, id, 1.4, 667, 375);
+    assert.ok(topLeft.x > 0 && topLeft.y > 0, `${id} top-left must stay on screen`);
+    assert.ok(botRight.x < 1 && botRight.y < 1, `${id} bottom-right must stay on screen`);
+  }
+
+  // Sanitization clamps scale, opacity, and look sensitivity cleanly
+  const clamped = sanitizeTouchLayout({
+    buttonScale: 9,
+    opacity: 0.01,
+    lookSensitivity: 99,
+    positions: { move: { x: -5, y: 5 } } as typeof DEFAULT_TOUCH_LAYOUT.positions,
+  });
+  assert.equal(clamped.buttonScale, 1.4);
+  assert.equal(clamped.opacity, 0.25);
+  assert.equal(clamped.lookSensitivity, 2.5);
+  assert.equal(clamped.positions.move.x, 0.04);
+  assert.equal(clamped.positions.move.y, 0.95);
+
+  // Confirm Customize Controls button exists in both Home Settings and Pause Settings
+  const titleSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/TitleScreen.tsx'), 'utf8');
+  const modalsSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/GameModals.tsx'), 'utf8');
+  assert.ok(titleSrc.includes('Customize Controls'));
+  assert.ok(modalsSrc.includes('Customize Controls'));
+});
+
+test('Ghost Room loads public/models/ghoul.glb via relative BASE_URL, scales 1.8-2.1m, hovers 0.1-0.2m, animates, and removes on vanish', async () => {
+  const ghoulPath = path.join(process.cwd(), 'public/models/ghoul.glb');
+  assert.ok(fs.existsSync(ghoulPath), 'Missing public/models/ghoul.glb');
+  const buf = fs.readFileSync(ghoulPath);
+  assert.equal(buf.toString('ascii', 0, 4), 'glTF', 'ghoul.glb must have valid glTF binary header');
+  const jsonLen = buf.readUInt32LE(12);
+  const gltfJson = JSON.parse(buf.toString('utf8', 20, 20 + jsonLen)) as {
+    animations?: { name: string }[];
+    meshes?: { name: string }[];
+  };
+  assert.ok((gltfJson.meshes?.length ?? 0) >= 1, 'ghoul.glb must contain meshes');
+  assert.ok((gltfJson.animations?.length ?? 0) >= 1, 'ghoul.glb must contain idle animation');
+
+  const viteCfg = fs.readFileSync(path.join(process.cwd(), 'vite.config.ts'), 'utf8');
+  assert.ok(viteCfg.includes("base: './'"), "vite.config.ts must set base: './' for Capacitor/Android relative asset paths");
+
+  const {
+    resolveGhostModelUrl,
+    GHOST_TARGET_HEIGHT,
+    GHOST_HOVER_CLEARANCE,
+  } = await import('./ghostModel');
+
+  assert.equal(resolveGhostModelUrl('./'), './models/ghoul.glb');
+  assert.equal(resolveGhostModelUrl('/'), '/models/ghoul.glb');
+  assert.equal(resolveGhostModelUrl(), './models/ghoul.glb');
+  assert.ok(
+    GHOST_TARGET_HEIGHT >= 1.8 && GHOST_TARGET_HEIGHT <= 2.1,
+    `Ghost target height ${GHOST_TARGET_HEIGHT}m must be within 1.8m-2.1m`
+  );
+  assert.ok(
+    GHOST_HOVER_CLEARANCE >= 0.1 && GHOST_HOVER_CLEARANCE <= 0.2,
+    `Ghost hover clearance ${GHOST_HOVER_CLEARANCE}m must be within 0.1m-0.2m`
+  );
+
+  const ghostSrc = fs.readFileSync(path.join(process.cwd(), 'src/game/ghostModel.ts'), 'utf8');
+  assert.ok(ghostSrc.includes('import.meta.env.BASE_URL'), 'Must use import.meta.env.BASE_URL');
+  assert.ok(ghostSrc.includes('models/ghoul.glb'), 'Must load models/ghoul.glb');
+  assert.ok(ghostSrc.includes('GLTFLoader'), 'Must load via GLTFLoader');
+  assert.ok(ghostSrc.includes('THREE.Box3'), 'Must auto-scale via THREE.Box3');
+  assert.ok(ghostSrc.includes('THREE.AnimationMixer'), 'Must play embedded idle animation via AnimationMixer');
+  assert.ok(ghostSrc.includes('console.error'), 'Must log console.error with exact URL on load failure');
+  assert.ok(ghostSrc.includes('uGhostRimColor'), 'Must apply ethereal rim lighting');
+  assert.ok(!ghostSrc.includes('/models/ghost.glb'), 'Must not probe legacy ghost.glb path');
+  assert.ok(!ghostSrc.includes("method: 'HEAD'"), 'Must not block Capacitor loading with HEAD preflight');
+
+  const engineSrc = fs.readFileSync(path.join(process.cwd(), 'src/game/HollowHouseEngine.ts'), 'utf8');
+  assert.ok(engineSrc.includes('this.house.ghostHitMesh.visible = false'), 'Must hide ghostHitMesh after vanish handover');
+  assert.ok(engineSrc.includes('this.house.ghostHitMesh.visible = true'), 'Must restore ghostHitMesh on restart');
+});
+
+

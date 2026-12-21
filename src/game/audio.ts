@@ -1887,6 +1887,157 @@ export class SpatialAudioEngine {
     motor.stop(now + (phase === 'start' ? 1.0 : 0.45));
   }
 
+  public playGhostWhisper(pos: Vec3): void {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const panner = this.createPanner(pos, 1.5, 16);
+    if (!panner) return;
+    const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(620, now);
+    bp.frequency.linearRampToValueAtTime(1120, now + 0.45);
+    bp.frequency.linearRampToValueAtTime(510, now + 1.05);
+    bp.Q.value = 6.5;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(panner);
+    src.start(now);
+    src.stop(now + 1.2);
+  }
+
+  public playGhostVanish(pos: Vec3): void {
+    if (!this.ctx) return;
+    const panner = this.createPanner(pos, 2.0, 22);
+    if (!panner) return;
+    const now = this.ctx.currentTime;
+
+    // Gentle ethereal triad chime (sine waves, no harsh buzz)
+    const freqs = [523.25, 659.25, 783.99, 1046.5];
+    freqs.forEach((f, idx) => {
+      if (!this.ctx) return;
+      const t = now + idx * 0.11;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.04, t + 1.45);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.095 - idx * 0.012, t + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.65);
+      osc.connect(g);
+      g.connect(panner);
+      osc.start(t);
+      osc.stop(t + 1.7);
+    });
+
+    // Soft eerie spirit exhale sweeping upward
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(380, now);
+      bp.frequency.exponentialRampToValueAtTime(1650, now + 1.5);
+      bp.Q.value = 3.2;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, now);
+      ng.gain.linearRampToValueAtTime(0.11, now + 0.16);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 1.65);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(panner);
+      src.start(now);
+      src.stop(now + 1.7);
+    }
+  }
+
+  public playSwitchClick(pos: Vec3, ok: boolean): void {
+    if (!this.ctx) return;
+    const panner = this.createPanner(pos, 1.5, 16);
+    if (!panner) return;
+    const now = this.ctx.currentTime;
+
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(ok ? 520 : 180, now);
+    osc.frequency.exponentialRampToValueAtTime(ok ? 780 : 110, now + 0.12);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.22, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    osc.connect(g);
+    g.connect(panner);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  }
+
+  public playKeypadBeep(ok: boolean): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+
+    const notes = ok ? [660, 880, 1100] : [220, 165];
+    notes.forEach((freq, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const t = now + idx * 0.09;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.16);
+    });
+  }
+
+  public playMonsterDissolve(pos: Vec3): void {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const panner = this.createPanner(pos, 2.0, 26);
+    if (!panner) return;
+    const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(920, now);
+    lp.frequency.exponentialRampToValueAtTime(140, now + 1.5);
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, now);
+    ng.gain.linearRampToValueAtTime(0.24, now + 0.12);
+    ng.gain.exponentialRampToValueAtTime(0.0001, now + 1.65);
+    src.connect(lp);
+    lp.connect(ng);
+    ng.connect(panner);
+    src.start(now);
+    src.stop(now + 1.7);
+
+    const drop = this.ctx.createOscillator();
+    const dg = this.ctx.createGain();
+    drop.type = 'sine';
+    drop.frequency.setValueAtTime(140, now);
+    drop.frequency.exponentialRampToValueAtTime(34, now + 1.35);
+    dg.gain.setValueAtTime(0.0001, now);
+    dg.gain.linearRampToValueAtTime(0.22, now + 0.08);
+    dg.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
+    drop.connect(dg);
+    dg.connect(panner);
+    drop.start(now);
+    drop.stop(now + 1.5);
+  }
+
   public dispose(): void {
     this.stopAlertAudio();
     this.stopActiveHeartbeat();

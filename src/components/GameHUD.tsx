@@ -142,6 +142,24 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       )}
 
+      {/* Ghost Room Request Badge */}
+      {hud.ghostRequestActive && !hud.ghostQuestDone && (
+        <div
+          data-testid="ghost-request-badge"
+          className="fixed top-16 sm:top-5 right-14 sm:right-28 flex items-center gap-2 px-2.5 py-1.5 rounded bg-[#0c1d24]/90 border border-[#6bd4e6]/45 text-[11px] font-medium text-[#b9f1fa]"
+        >
+          <ItemSvgIcon item="ghost_teddy" className="w-4 h-4 shrink-0" />
+          <span className="whitespace-nowrap">Ghost wants Teddy</span>
+        </div>
+      )}
+
+      {/* Start Room Locked Reminder */}
+      {!hud.startRoomUnlocked && hud.currentRoomLabel === 'Master Bedroom' && (
+        <div className="fixed top-16 sm:top-5 left-1/2 -translate-x-1/2 px-3 py-1 rounded bg-[#1b150e]/90 border border-[#c9a366]/40 text-[11px] font-medium text-[#e8d2ab] whitespace-nowrap">
+          Door Locked — Search drawers inside
+        </div>
+      )}
+
       {/* Ephemeral Status Message */}
       {hud.statusMessage && (
         <div

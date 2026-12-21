@@ -7,6 +7,7 @@ import {
   loadCustomTrainModel,
   UndergroundMonsterController,
 } from './customModels';
+import { GhostController } from './ghostModel';
 import {
   ATTIC_Y,
   BASEMENT_Y,
@@ -15,6 +16,7 @@ import {
   DOORS,
   EXECUTION_ROOM_CENTER,
   FLOOR_SLABS,
+  GHOST_NPC_POS,
   GROUND_Y,
   GUARD_DOG_POS,
   GUARD_DOG_POST_POS,
@@ -22,7 +24,10 @@ import {
   HIDING_SPOTS,
   PAINTING_CONFIGS,
   ROOFTOP_Y,
+  SECOND_FLOOR_Y,
   STAIRS,
+  SWITCH_PUZZLE_POSITIONS,
+  THIRD_FLOOR_Y,
   TRAIN_RAILCAR_POS,
   UNDERGROUND_MONSTER_SPAWN,
   UPPER_Y,
@@ -56,6 +61,8 @@ export interface ContainerObject {
   openProgress: number;
   isLockedByCrowbar: boolean;
   isLockedByGunKey: boolean;
+  isLockedByKeypad?: boolean;
+  keypadLedMat?: THREE.MeshStandardMaterial;
   itemSpawnPoint: THREE.Vector3;
 }
 
@@ -100,6 +107,17 @@ export interface BreakerBoxObject {
   fuseMesh: THREE.Mesh;
 }
 
+export interface WallSwitchObject {
+  index: number;
+  id: string;
+  label: string;
+  root: THREE.Group;
+  hitMesh: THREE.Mesh;
+  lever: THREE.Mesh;
+  ledMat: THREE.MeshStandardMaterial;
+  isOn: boolean;
+}
+
 export interface HouseBuildResult {
   houseGroup: THREE.Group;
   doors: DoorObject[];
@@ -111,6 +129,9 @@ export interface HouseBuildResult {
   freightLift: FreightLiftObject;
   guardDog: CustomDogController;
   undergroundMonster: UndergroundMonsterController;
+  ghost: GhostController;
+  ghostHitMesh: THREE.Mesh;
+  switches: WallSwitchObject[];
   gunModelPrototype: THREE.Group | null;
   customAssetsReady: Promise<void>;
   moonDir: THREE.DirectionalLight;
@@ -296,17 +317,33 @@ export function buildHauntedHouse(
     containers.push(cObj);
   }
 
+  const ghost = new GhostController(
+    new THREE.Vector3(GHOST_NPC_POS.x, GHOST_NPC_POS.y, GHOST_NPC_POS.z),
+    isSoftwareGl,
+    GHOST_NPC_POS.yaw
+  );
+  houseGroup.add(ghost.root);
+  const ghostHitMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.62, 0.62, 1.95, 10),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  ghostHitMesh.position.set(0, 1.0, 0);
+  ghostHitMesh.userData.interactKind = 'ghost_npc';
+  ghost.root.add(ghostHitMesh);
+  interactables.push(ghostHitMesh);
+
   let gunModelPrototype: THREE.Group | null = null;
   let customLoaded = 0;
   const bumpProgress = (label: string) => {
     customLoaded++;
-    onAssetProgress?.(customLoaded / 5, label);
+    onAssetProgress?.(customLoaded / 6, label);
   };
   const customAssetsReady = Promise.all([
     guardDog.load().finally(() => bumpProgress('Guard hound ready')),
     loadCustomTrainModel(trainRailcar, mats).finally(() => bumpProgress('Subway train ready')),
     undergroundMonster.load().finally(() => bumpProgress('Tunnel stalker ready')),
     loadCustomDrawers(containers).finally(() => bumpProgress('Antique dressers ready')),
+    ghost.load().finally(() => bumpProgress('Ghost room spirit ready')),
     loadCustomGunModel()
       .then((g) => {
         gunModelPrototype = g;
@@ -331,11 +368,16 @@ export function buildHauntedHouse(
     hidingSpots.push(hObj);
   }
 
-  // 10. Mansion Furniture Props, Foyer Clue Note, Basement Stairwell, Curved Subway Tunnel, Zombie Bed, Execution Room, Backyard/Rooftop Details & Paintings
+  // 10. Mansion Furniture Props, Clue Notes, Ghost Room, Wall Switches, Basement Stairwell, Tunnel, Zombie Bed, Execution Room, Yard/Rooftop & Paintings
   addAtmosphericProps(houseGroup, mats);
+  addArchitecturalDetails(houseGroup, mats);
+  buildGhostRoomProps(houseGroup, mats);
+  const switches = buildWallSwitches(houseGroup, mats, interactables);
   const clueNoteHitMesh = buildFoyerBasementClueTable(houseGroup, mats);
   clueNoteHitMesh.userData.interactKind = 'clue_note';
+  clueNoteHitMesh.userData.clueKind = 'basement';
   interactables.push(clueNoteHitMesh);
+  addExtraClueNotes(houseGroup, mats, interactables);
   addBasementStairwellDetails(houseGroup, mats);
   addSubwayTunnelArchitecture(houseGroup, mats);
   addZombieBedroomBed(houseGroup, mats);
@@ -373,6 +415,16 @@ export function buildHauntedHouse(
     { x: -9.2, y: UPPER_Y + 3.15, z: -6.0, kind: 'ceiling', color: 0xffb05c, intensity: 3.2, distance: 11, flickers: false }, // Zombie Bedroom
     { x: 9.2, y: UPPER_Y + 3.15, z: 3.8, kind: 'ceiling', color: 0xffc078, intensity: 3.2, distance: 11, flickers: true }, // Nursery
     { x: 9.2, y: UPPER_Y + 3.15, z: -5.5, kind: 'ceiling', color: 0xd4e2c8, intensity: 3.0, distance: 11, flickers: false }, // Bathroom
+    // Second Floor
+    { x: 0.0, y: SECOND_FLOOR_Y + 3.15, z: 0.6, kind: 'ceiling', color: 0xffb35c, intensity: 3.6, distance: 13, flickers: false }, // Second Hall
+    { x: -9.2, y: SECOND_FLOOR_Y + 3.15, z: 3.4, kind: 'ceiling', color: 0x8cdbe8, intensity: 3.2, distance: 11, flickers: true }, // Ghost Room
+    { x: -9.2, y: SECOND_FLOOR_Y + 3.15, z: -6.2, kind: 'ceiling', color: 0xffa852, intensity: 3.4, distance: 11, flickers: false }, // Study Room
+    { x: 9.2, y: SECOND_FLOOR_Y + 3.15, z: -1.8, kind: 'ceiling', color: 0xffb86b, intensity: 3.6, distance: 12, flickers: true }, // Music Parlor
+    // Third Floor
+    { x: 0.0, y: THIRD_FLOOR_Y + 3.15, z: 0.6, kind: 'ceiling', color: 0xffb35c, intensity: 3.6, distance: 13, flickers: false }, // Third Hall
+    { x: -9.2, y: THIRD_FLOOR_Y + 3.15, z: 3.4, kind: 'ceiling', color: 0xd4b67c, intensity: 3.2, distance: 11, flickers: true }, // Relic Chamber
+    { x: -9.2, y: THIRD_FLOOR_Y + 3.15, z: -6.2, kind: 'ceiling', color: 0xffa04a, intensity: 3.2, distance: 11, flickers: false }, // Servants' Quarters
+    { x: 9.2, y: THIRD_FLOOR_Y + 3.15, z: -1.8, kind: 'ceiling', color: 0xffc078, intensity: 3.4, distance: 12, flickers: false }, // Guest Suite
     // Attic & Basement / Expanded Subway Tunnel & Garden Shed
     { x: -1.5, y: ATTIC_Y + 2.55, z: -8.2, kind: 'ceiling', color: 0xffa44d, intensity: 3.0, distance: 11, flickers: true }, // Attic
     { x: 3.2, y: BASEMENT_Y + 3.1, z: -9.5, kind: 'ceiling', color: 0xd9c27e, intensity: 3.4, distance: 12, flickers: true }, // Boiler Room
@@ -455,6 +507,9 @@ export function buildHauntedHouse(
     freightLift,
     guardDog,
     undergroundMonster,
+    ghost,
+    ghostHitMesh,
+    switches,
     get gunModelPrototype() {
       return gunModelPrototype;
     },
@@ -713,6 +768,73 @@ function buildContainer(def: ContainerDef, mats: MaterialLibrary): ContainerObje
       openProgress: 0,
       isLockedByCrowbar: false,
       isLockedByGunKey: true,
+      itemSpawnPoint: new THREE.Vector3(def.x + offset.x, def.y + offset.y, def.z + offset.z),
+    };
+  }
+
+  if (def.kind === 'keypad_safe') {
+    const steelBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x262a2e,
+      roughness: 0.48,
+      metalness: 0.78,
+    });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.02, 0.74), steelBodyMat);
+    body.position.y = 0.51;
+    body.castShadow = true;
+    body.receiveShadow = true;
+
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.08, 0.8), mats.rustedMetal);
+    plinth.position.y = 0.04;
+
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(-0.42, 0.51, 0.37);
+    const doorSlab = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.9, 0.06), steelBodyMat);
+    doorSlab.position.x = 0.42;
+    doorSlab.castShadow = true;
+
+    // Keypad faceplate + tiny buttons
+    const padPlate = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.028), mats.fabricDark);
+    padPlate.position.set(0.62, 0.14, 0.04);
+    const keypadLedMat = new THREE.MeshStandardMaterial({
+      color: 0xd63636,
+      emissive: 0xd62424,
+      emissiveIntensity: 1.8,
+    });
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.022, 0.032), keypadLedMat);
+    led.position.set(0.62, 0.23, 0.044);
+
+    // Brass spoke wheel handle
+    const wheelHub = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.04, 10), mats.brass);
+    wheelHub.rotation.x = Math.PI / 2;
+    wheelHub.position.set(0.32, 0.0, 0.045);
+    const wheelRing = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.014, 6, 14), mats.brass);
+    wheelRing.position.set(0.32, 0.0, 0.058);
+
+    doorPivot.add(doorSlab, padPlate, led, wheelHub, wheelRing);
+
+    const hitMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.04, 1.12, 0.88),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitMesh.position.y = 0.56;
+
+    root.add(body, plinth, doorPivot, hitMesh);
+
+    const offset = new THREE.Vector3(0, 0.48, 0.16).applyAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      def.rotY
+    );
+    return {
+      def,
+      root,
+      hitMesh,
+      movingPart: doorPivot,
+      isOpen: false,
+      openProgress: 0,
+      isLockedByCrowbar: false,
+      isLockedByGunKey: false,
+      isLockedByKeypad: true,
+      keypadLedMat,
       itemSpawnPoint: new THREE.Vector3(def.x + offset.x, def.y + offset.y, def.z + offset.z),
     };
   }
@@ -1268,9 +1390,10 @@ function addAtmosphericProps(group: THREE.Group, mats: MaterialLibrary): void {
   toiletTank.position.set(13.15, UPPER_Y + 0.68, -1.25);
   group.add(mirror, toiletBase, toiletTank);
 
-  for (let z = -11.0; z <= -5.0; z += 3.0) {
+  // Attic structural beams seated flush against underside of rooftop deck, clear of roof stairwell hatch (z: -10.5..-5.5)
+  for (const z of [-11.5, -4.65]) {
     const beam = new THREE.Mesh(new THREE.BoxGeometry(13.0, 0.22, 0.24), mats.woodDark);
-    beam.position.set(-1.0, ATTIC_Y + 2.75, z);
+    beam.position.set(-1.0, ROOFTOP_Y - 0.24 - 0.11, z);
     group.add(beam);
   }
 }
@@ -1685,11 +1808,276 @@ function addHauntedPaintings(
   }
 }
 
+function addArchitecturalDetails(group: THREE.Group, mats: MaterialLibrary): void {
+  const floorLevels = [GROUND_Y, UPPER_Y, SECOND_FLOOR_Y, THIRD_FLOOR_Y];
+  const rugMat = new THREE.MeshStandardMaterial({
+    color: 0x3b1517,
+    roughness: 0.95,
+    metalness: 0.0,
+    envMapIntensity: 0.06,
+  });
+  const rugBorderMat = new THREE.MeshStandardMaterial({
+    color: 0x6b4f2d,
+    roughness: 0.94,
+    metalness: 0.0,
+    envMapIntensity: 0.05,
+  });
+  const trimMat = mats.woodDark;
+
+  // Victorian hall rugs & gold-trim borders on 2nd and 3rd floors
+  for (const fy of [SECOND_FLOOR_Y, THIRD_FLOOR_Y]) {
+    const runner = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.02, 7.6), rugMat);
+    runner.position.set(0, fy + 0.015, 0.8);
+    const border = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.012, 7.82), rugBorderMat);
+    border.position.set(0, fy + 0.01, 0.8);
+    group.add(border, runner);
+  }
+
+  // Baseboards and crown moldings derived strictly from full-height interior manor WALL_BOXES
+  // so trim always hugs solid wall faces and never crosses open rooms, Pantry furniture, doorways, or stairwells.
+  for (const wb of WALL_BOXES) {
+    if (
+      wb.material !== 'wallpaper' &&
+      wb.material !== 'tile_wall' &&
+      wb.material !== 'wood_dark'
+    ) {
+      continue;
+    }
+    if (
+      wb.id.startsWith('shed_') ||
+      wb.id.startsWith('yard_') ||
+      wb.id.startsWith('bs_') ||
+      wb.id.startsWith('at_') ||
+      wb.id.startsWith('rf_') ||
+      wb.id.startsWith('stair_shaft_')
+    ) {
+      continue;
+    }
+    const onManorFloor = floorLevels.some((fy) => Math.abs(wb.minY - fy) < 0.05);
+    if (!onManorFloor || wb.maxY - wb.minY < 3.4) continue;
+
+    const dx = wb.maxX - wb.minX;
+    const dz = wb.maxZ - wb.minZ;
+    const cx = (wb.minX + wb.maxX) / 2;
+    const cz = (wb.minZ + wb.maxZ) / 2;
+    const alongX = dx >= dz;
+    const baseW = alongX ? dx : dx + 0.03;
+    const baseD = alongX ? dz + 0.03 : dz;
+    const crownW = alongX ? dx : dx + 0.05;
+    const crownD = alongX ? dz + 0.05 : dz;
+
+    const base = new THREE.Mesh(new THREE.BoxGeometry(baseW, 0.12, baseD), trimMat);
+    base.position.set(cx, wb.minY + 0.06, cz);
+    base.receiveShadow = true;
+
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(crownW, 0.1, crownD), trimMat);
+    crown.position.set(cx, wb.maxY - 0.22 - 0.05, cz);
+    group.add(base, crown);
+  }
+
+  // Second floor Study desk & bookshelves + Music Parlor grand upright piano
+  const studyShelf = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.55, 3.8), mats.woodDark);
+  studyShelf.position.set(-13.15, SECOND_FLOOR_Y + 1.275, -3.5);
+  const pianoBody = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.22, 0.68), mats.woodDark);
+  pianoBody.position.set(9.2, SECOND_FLOOR_Y + 0.61, -10.8);
+  const pianoKeys = new THREE.Mesh(
+    new THREE.BoxGeometry(1.25, 0.07, 0.24),
+    new THREE.MeshStandardMaterial({ color: 0xe6e0d2, roughness: 0.4 })
+  );
+  pianoKeys.position.set(9.2, SECOND_FLOOR_Y + 0.78, -10.4);
+  group.add(studyShelf, pianoBody, pianoKeys);
+
+  // Third floor Relic Room pedestal & Guest Suite rug
+  const pedestal = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.15, 0.62), mats.brick);
+  pedestal.position.set(-9.6, THIRD_FLOOR_Y + 0.575, 5.2);
+  const guestRug = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.02, 2.6), rugMat);
+  guestRug.position.set(9.2, THIRD_FLOOR_Y + 0.015, 1.4);
+  group.add(pedestal, guestRug);
+}
+
+function buildGhostRoomProps(group: THREE.Group, mats: MaterialLibrary): void {
+  const gx = GHOST_NPC_POS.x;
+  const gy = GHOST_NPC_POS.y;
+  const gz = GHOST_NPC_POS.z;
+
+  // Spectral mist floor circle
+  const circle = new THREE.Mesh(
+    new THREE.CircleGeometry(1.65, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0x5ab8cb,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+    })
+  );
+  circle.rotation.x = -Math.PI / 2;
+  circle.position.set(gx, gy + 0.025, gz);
+  group.add(circle);
+
+  const outerRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.52, 1.66, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0xa2f2ff,
+      transparent: true,
+      opacity: 0.32,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  outerRing.rotation.x = -Math.PI / 2;
+  outerRing.position.set(gx, gy + 0.03, gz);
+  group.add(outerRing);
+
+  // Candle ring around the Ghost anchor
+  const waxMat = new THREE.MeshStandardMaterial({ color: 0xe6dcc8, roughness: 0.72 });
+  const flameMat = new THREE.MeshStandardMaterial({
+    color: 0x9ef6ff,
+    emissive: 0x45c4da,
+    emissiveIntensity: 2.2,
+  });
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2 + 0.25;
+    const cx = gx + Math.cos(ang) * 1.45;
+    const cz = gz + Math.sin(ang) * 1.45;
+    const candle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.035, 0.04, 0.18 + (i % 2) * 0.07, 8),
+      waxMat
+    );
+    candle.position.set(cx, gy + 0.1, cz);
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), flameMat);
+    flame.position.set(cx, gy + 0.22 + (i % 2) * 0.07, cz);
+    group.add(candle, flame);
+  }
+
+  // Cracked vanity mirror on south wall of Ghost Room
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.65, 0.08), mats.woodDark);
+  frame.position.set(-9.2, gy + 1.55, 7.62);
+  const mirror = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.98, 1.42),
+    new THREE.MeshStandardMaterial({ color: 0x5c7c88, roughness: 0.18, metalness: 0.8 })
+  );
+  mirror.position.set(-9.2, gy + 1.55, 7.56);
+  mirror.rotation.y = Math.PI;
+  group.add(frame, mirror);
+}
+
+function buildWallSwitches(
+  group: THREE.Group,
+  mats: MaterialLibrary,
+  interactables: THREE.Object3D[]
+): WallSwitchObject[] {
+  const colors = [0xe8a83c, 0xc83a3a, 0xc5d2de];
+  const out: WallSwitchObject[] = [];
+
+  SWITCH_PUZZLE_POSITIONS.forEach((def, index) => {
+    const root = new THREE.Group();
+    root.position.set(def.x, def.y, def.z);
+    root.rotation.y = def.rotY;
+
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.44, 0.08), mats.rustedMetal);
+    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.18, 0.12), mats.brass);
+    lever.position.set(0, -0.04, 0.07);
+    lever.rotation.x = 0.42;
+
+    const ledMat = new THREE.MeshStandardMaterial({
+      color: colors[index % colors.length],
+      emissive: colors[index % colors.length],
+      emissiveIntensity: 0.55,
+      roughness: 0.3,
+    });
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), ledMat);
+    led.position.set(0, 0.14, 0.055);
+
+    const hitMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.68, 0.36),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitMesh.position.z = 0.08;
+    hitMesh.userData.interactKind = 'wall_switch';
+    hitMesh.userData.switchIndex = index;
+    interactables.push(hitMesh);
+
+    root.add(plate, lever, led, hitMesh);
+    group.add(root);
+
+    out.push({
+      index,
+      id: def.id,
+      label: def.label,
+      root,
+      hitMesh,
+      lever,
+      ledMat,
+      isOn: false,
+    });
+  });
+
+  return out;
+}
+
+function addExtraClueNotes(
+  group: THREE.Group,
+  mats: MaterialLibrary,
+  interactables: THREE.Object3D[]
+): void {
+  const notes: {
+    kind: 'start_room' | 'switches' | 'keypad';
+    x: number;
+    y: number;
+    z: number;
+    rotY: number;
+  }[] = [
+    // Start-room clue note right on a small side stool inside Master Bedroom
+    { kind: 'start_room', x: -10.8, y: UPPER_Y, z: 5.5, rotY: 0.2 },
+    // 3-Switch order clue inside 2nd-floor Study
+    { kind: 'switches', x: -8.1, y: SECOND_FLOOR_Y, z: -8.6, rotY: -0.35 },
+    // 4-Digit keypad code clue inside 2nd-floor Music Parlor
+    { kind: 'keypad', x: 10.6, y: SECOND_FLOOR_Y, z: -8.8, rotY: 0.18 },
+  ];
+
+  const parchmentMat = new THREE.MeshStandardMaterial({
+    color: 0xdcc69e,
+    emissive: 0x352512,
+    emissiveIntensity: 0.42,
+    roughness: 0.85,
+  });
+
+  for (const n of notes) {
+    const grp = new THREE.Group();
+    grp.position.set(n.x, n.y, n.z);
+    grp.rotation.y = n.rotY;
+
+    const stool = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.72, 0.56), mats.woodDark);
+    stool.position.y = 0.36;
+    const top = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.06, 0.66), mats.woodTrim);
+    top.position.y = 0.74;
+    const paper = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.012, 0.38), parchmentMat);
+    paper.position.set(0, 0.78, 0);
+    paper.rotation.y = 0.14;
+
+    const hit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.76, 0.58, 0.76),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hit.position.y = 0.86;
+    hit.userData.interactKind = 'clue_note';
+    hit.userData.clueKind = n.kind;
+    interactables.push(hit);
+
+    grp.add(stool, top, paper, hit);
+    group.add(grp);
+  }
+}
+
 function addCobwebs(group: THREE.Group, mats: MaterialLibrary): void {
   const spots = [
     { x: -3.8, y: GROUND_Y + 3.05, z: 10.8, ry: 0 },
     { x: 3.8, y: GROUND_Y + 3.05, z: 10.8, ry: Math.PI / 2 },
     { x: -13.9, y: GROUND_Y + 3.05, z: -10.9, ry: 0 },
+    { x: -13.1, y: SECOND_FLOOR_Y + 3.05, z: 7.2, ry: Math.PI / 2 },
+    { x: 13.1, y: SECOND_FLOOR_Y + 3.05, z: -10.9, ry: 0 },
+    { x: -13.1, y: THIRD_FLOOR_Y + 3.05, z: 7.2, ry: Math.PI / 2 },
+    { x: 13.1, y: THIRD_FLOOR_Y + 3.05, z: -10.9, ry: 0 },
     { x: 8.7, y: BASEMENT_Y + 2.9, z: -12.9, ry: Math.PI / 2 },
     { x: -9.7, y: BASEMENT_Y + 2.9, z: -12.9, ry: 0 },
     { x: -7.0, y: ATTIC_Y + 2.45, z: -11.8, ry: 0 },

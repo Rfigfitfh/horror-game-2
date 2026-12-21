@@ -1,4 +1,12 @@
-import { CONTAINERS, ROOF_YARD_LIFT, WAYPOINTS } from './houseLayout';
+import {
+  ATTIC_Y,
+  CONTAINERS,
+  ROOF_YARD_LIFT,
+  ROOFTOP_Y,
+  SECOND_FLOOR_Y,
+  THIRD_FLOOR_Y,
+  WAYPOINTS,
+} from './houseLayout';
 import { ClosedDoorBox, getActiveStairAtPosition, hasLineOfSightWalls } from './physics';
 import {
   FrontDoorLocks,
@@ -25,6 +33,8 @@ export const ITEM_LABELS: Record<ItemType, string> = {
   gun_cabinet_key: 'Gun Cabinet Key',
   basement_secret_key: 'Basement Secret Key',
   skeleton_key: 'Skeleton Key',
+  start_room_key: 'Bedroom Key',
+  ghost_teddy: 'Worn Teddy Bear',
   bandage: 'Bandage',
   medkit: 'First Aid Kit',
   adrenaline_shot: 'Adrenaline Syringe',
@@ -72,8 +82,8 @@ export const ZOMBIE_SPEEDS_BY_DIFFICULTY: Record<
   GameDifficulty,
   { patrol: number; chase: number }
 > = {
-  easy: { patrol: 1.05, chase: 1.65 },
-  hard: { patrol: 1.30, chase: 2.05 },
+  easy: { patrol: 1.35, chase: 2.25 },
+  hard: { patrol: 1.75, chase: 2.85 },
 };
 export const ZOMBIE_PATROL_SPEED = ZOMBIE_SPEEDS_BY_DIFFICULTY.easy.patrol;
 export const ZOMBIE_CHASE_SPEED = ZOMBIE_SPEEDS_BY_DIFFICULTY.easy.chase;
@@ -132,28 +142,69 @@ export function shouldPunishHidingPlayer(params: {
 }
 
 /**
- * Randomizes all item spawns across drawers, tables, gun cabinet, yard/shed/rooftop containers,
- * and nailed crates while guaranteeing zero soft-locks:
- * - `tranquilizer_gun` always spawns inside `c_gun_cabinet` (unlocked by `gun_cabinet_key`)
- * - `crowbar`, `rusty_key`, and `gun_cabinet_key` never spawn inside nailed crates or the locked shed.
+ * Strictly singleton escape items (1 copy each, ZERO duplicates in containers).
+ * - `start_room_key` always hides inside a closed drawer in `master_bedroom` so the locked start room is solvable.
+ * - `master_key` is RESERVED for the Ghost Room reward (handed over when `ghost_teddy` is delivered) and never spawns in a container.
+ * - `bolt_cutters` spawns inside the 4-digit keypad safe (`c_keypad_safe`) in the 3rd-floor Relic Chamber.
+ * - `tranquilizer_gun` always spawns inside `c_gun_cabinet` (unlocked by `gun_cabinet_key`).
+ * - Critical keys/tools never spawn inside nailed crates, the keypad safe, or locked zones.
  */
+export const ESCAPE_ITEM_TYPES: ReadonlySet<ItemType> = new Set<ItemType>([
+  'crowbar',
+  'fuse',
+  'master_key',
+  'rusty_key',
+  'bolt_cutters',
+  'spark_plug',
+  'gasoline_can',
+  'railway_lever',
+  'gun_cabinet_key',
+  'basement_secret_key',
+  'skeleton_key',
+  'start_room_key',
+  'ghost_teddy',
+  'tranquilizer_gun',
+]);
+
 export function randomizeItemSpawns(rng: () => number = Math.random): SpawnPlacement[] {
   const closedNonTable = CONTAINERS.filter((c) => c.kind !== 'table');
+  const startRoomDrawers = closedNonTable.filter(
+    (c) => c.room === 'master_bedroom' && c.kind === 'drawer'
+  );
+  const startRoomKeyContainer =
+    startRoomDrawers[Math.floor(rng() * startRoomDrawers.length)] ??
+    closedNonTable.find((c) => c.room === 'master_bedroom' && !c.requiresTool && !c.requiresKeypad)!;
+
   const openAccessible = closedNonTable.filter(
     (c) =>
       !c.requiresTool &&
+      !c.requiresKeypad &&
       c.kind !== 'gun_cabinet' &&
+      c.kind !== 'keypad_safe' &&
+      c.room !== 'master_bedroom' &&
       c.room !== 'yard_shed' &&
       c.room !== 'train_tunnel' &&
       c.room !== 'secret_vault'
   );
+  const upperDeepContainers = openAccessible.filter(
+    (c) =>
+      c.room === 'study_room' ||
+      c.room === 'music_parlor' ||
+      c.room === 'servants_quarters' ||
+      c.room === 'guest_suite' ||
+      c.room === 'relic_room' ||
+      c.room === 'attic'
+  );
   const lockedZoneContainers = closedNonTable.filter(
     (c) =>
       !c.requiresTool &&
+      !c.requiresKeypad &&
       c.kind !== 'gun_cabinet' &&
+      c.kind !== 'keypad_safe' &&
       (c.room === 'yard_shed' || c.room === 'train_tunnel' || c.room === 'secret_vault')
   );
   const gunCabinet = closedNonTable.find((c) => c.kind === 'gun_cabinet');
+  const keypadSafe = closedNonTable.find((c) => c.kind === 'keypad_safe');
   const houseCrates = closedNonTable.filter(
     (c) => c.requiresTool === 'crowbar' && c.room !== 'train_tunnel'
   );
@@ -162,45 +213,65 @@ export function randomizeItemSpawns(rng: () => number = Math.random): SpawnPlace
   );
 
   const shuffledOpen = [...openAccessible].sort(() => rng() - 0.5);
+  const shuffledUpper = [...upperDeepContainers].sort(() => rng() - 0.5);
   const shuffledHouseCrates = [...houseCrates].sort(() => rng() - 0.5);
 
-  const crowbarContainer = shuffledOpen[0];
-  const rustyKeyContainer = shuffledOpen[1];
-  const gunCabinetKeyContainer = shuffledOpen[2];
-  const basementSecretKeyContainer = shuffledOpen[3];
-  const tranqContainer = gunCabinet ?? shuffledOpen[4];
-
-  // Master Exit Key spawns inside a non-tunnel nailed crate so the Crowbar remains essential
-  const masterKeyContainer = shuffledHouseCrates[0] ?? shuffledOpen[5];
-
   const placements: SpawnPlacement[] = [
-    { item: 'crowbar', containerId: crowbarContainer.id },
-    { item: 'rusty_key', containerId: rustyKeyContainer.id },
-    { item: 'gun_cabinet_key', containerId: gunCabinetKeyContainer.id },
-    { item: 'basement_secret_key', containerId: basementSecretKeyContainer.id },
-    { item: 'tranquilizer_gun', containerId: tranqContainer.id },
-    { item: 'master_key', containerId: masterKeyContainer.id },
+    { item: 'start_room_key', containerId: startRoomKeyContainer.id },
   ];
+  const usedIds = new Set<string>([startRoomKeyContainer.id]);
 
-  const usedIds = new Set(placements.map((p) => p.containerId));
+  const pickUnused = (list: typeof closedNonTable): (typeof closedNonTable)[number] => {
+    const found = list.find((c) => !usedIds.has(c.id)) ?? shuffledOpen.find((c) => !usedIds.has(c.id))!;
+    usedIds.add(found.id);
+    return found;
+  };
+
+  // Critical starter tools outside locked zones & outside master_bedroom
+  placements.push({ item: 'crowbar', containerId: pickUnused(shuffledOpen).id });
+  placements.push({ item: 'rusty_key', containerId: pickUnused(shuffledOpen).id });
+  placements.push({ item: 'gun_cabinet_key', containerId: pickUnused(shuffledOpen).id });
+  placements.push({ item: 'basement_secret_key', containerId: pickUnused(shuffledOpen).id });
+
+  // Ghost Teddy hidden deep inside upper floors (2nd/3rd/Attic)
+  placements.push({
+    item: 'ghost_teddy',
+    containerId: pickUnused(shuffledUpper.length > 0 ? shuffledUpper : shuffledOpen).id,
+  });
+
+  // Tranquilizer Pistol inside locked Gun Cabinet
+  const tranqContainer = gunCabinet ?? pickUnused(shuffledOpen);
+  usedIds.add(tranqContainer.id);
+  placements.push({ item: 'tranquilizer_gun', containerId: tranqContainer.id });
+
+  // Bolt Cutters locked inside 3rd-floor 4-digit Keypad Safe (singleton!)
+  if (keypadSafe) {
+    usedIds.add(keypadSafe.id);
+    placements.push({ item: 'bolt_cutters', containerId: keypadSafe.id });
+  } else {
+    placements.push({ item: 'bolt_cutters', containerId: pickUnused(shuffledOpen).id });
+  }
+
+  // Remaining singleton escape items placed across house crates / upper floors / basement
+  const fuseContainer = pickUnused([...shuffledHouseCrates, ...shuffledUpper, ...shuffledOpen]);
+  placements.push({ item: 'fuse', containerId: fuseContainer.id });
+
   const remainingDrawers = closedNonTable
     .filter((c) => c.kind === 'drawer' && !usedIds.has(c.id))
     .sort(() => rng() - 0.5);
   const remainingOtherContainers = [
-    ...shuffledOpen.slice(gunCabinet ? 4 : 5),
+    ...shuffledOpen,
     ...lockedZoneContainers,
-    ...shuffledHouseCrates.slice(1),
+    ...shuffledHouseCrates,
     ...tunnelCrates,
   ]
     .filter((c) => c.kind !== 'drawer' && !usedIds.has(c.id))
     .sort(() => rng() - 0.5);
 
-  // Fill every single remaining drawer first (0 empty drawers), then populate other containers
   const orderedContainers = [...remainingDrawers, ...remainingOtherContainers];
 
-  const mandatoryItems: ItemType[] = [
-    'fuse',
-    'bolt_cutters',
+  // Remaining strictly unique escape items + utility supplies (NEVER any duplicate escape items!)
+  const mandatoryRemaining: ItemType[] = [
     'spark_plug',
     'gasoline_can',
     'railway_lever',
@@ -212,6 +283,7 @@ export function randomizeItemSpawns(rng: () => number = Math.random): SpawnPlace
     'dart',
   ];
 
+  // Clutter, healing & distraction items ONLY (ZERO escape items allowed in bonus pool!)
   const bonusVarietyPool: ItemType[] = [
     'adrenaline_shot',
     'medkit',
@@ -220,18 +292,13 @@ export function randomizeItemSpawns(rng: () => number = Math.random): SpawnPlace
     'glass_bottle',
     'tin_can',
     'brick',
-    'fuse',
-    'spark_plug',
-    'bolt_cutters',
-    'adrenaline_shot',
-    'medkit',
     'bandage',
     'glass_bottle',
     'tin_can',
     'brick',
   ];
 
-  const itemQueue: ItemType[] = [...mandatoryItems, ...bonusVarietyPool];
+  const itemQueue: ItemType[] = [...mandatoryRemaining, ...bonusVarietyPool];
   for (let i = 0; i < orderedContainers.length; i++) {
     const item = itemQueue[i] ?? bonusVarietyPool[i % bonusVarietyPool.length];
     placements.push({
@@ -255,6 +322,8 @@ export function getThrowableWorldSpawns(): ThrowableSpawnDef[] {
   return [
     { id: 'throw_master_bottle', item: 'glass_bottle', x: -9.0, y: 4.5, z: 7.0 },
     { id: 'throw_upper_can', item: 'tin_can', x: 1.4, y: 3.72, z: 4.2 },
+    { id: 'throw_second_bottle', item: 'glass_bottle', x: 1.2, y: SECOND_FLOOR_Y + 0.08, z: -2.0 },
+    { id: 'throw_third_can', item: 'tin_can', x: -1.4, y: THIRD_FLOOR_Y + 0.08, z: 2.0 },
     { id: 'throw_dining_bottle', item: 'glass_bottle', x: -9.5, y: 0.85, z: 5.5 },
     { id: 'throw_kitchen_can', item: 'tin_can', x: 9.8, y: 0.85, z: -2.9 },
     { id: 'throw_trophy_bottle', item: 'glass_bottle', x: 9.2, y: 0.85, z: 6.4 },
@@ -263,7 +332,8 @@ export function getThrowableWorldSpawns(): ThrowableSpawnDef[] {
     { id: 'throw_boiler_brick', item: 'brick', x: 1.7, y: -2.8, z: -12.5 },
     { id: 'throw_wine_bottle', item: 'glass_bottle', x: -5.4, y: -2.95, z: -6.3 },
     { id: 'throw_tunnel_brick', item: 'brick', x: -20.5, y: -3.58, z: -9.5 },
-    { id: 'throw_rooftop_brick', item: 'brick', x: 2.6, y: 11.35, z: -4.1 },
+    { id: 'throw_attic_can', item: 'tin_can', x: -1.5, y: ATTIC_Y + 0.08, z: -9.0 },
+    { id: 'throw_rooftop_brick', item: 'brick', x: 2.6, y: ROOFTOP_Y + 0.85, z: -4.1 },
   ];
 }
 
@@ -901,3 +971,114 @@ export function getLiftDynamicColliders(liftY: number): ClosedDoorBox[] {
   return blockers;
 }
 
+// === Multi-Step Manor Puzzles (3-Switch Order + 4-Digit Keypad Safe) ===
+export const SWITCH_PUZZLE_ORDER: readonly number[] = [0, 2, 1]; // Amber (I) -> Silver (III) -> Crimson (II)
+
+export function generateKeypadCode(rng: () => number = Math.random): string {
+  const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const out: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const idx = Math.floor(rng() * digits.length);
+    out.push(digits[idx] ?? 4);
+    digits.splice(idx, 1);
+  }
+  return out.join('');
+}
+
+export function verifyKeypadCode(entered: string, expected: string): boolean {
+  const clean = entered.replace(/\D/g, '');
+  return clean.length === 4 && clean === expected;
+}
+
+export function pressSwitchPuzzle(
+  currentStep: number,
+  switchIndex: number,
+  order: readonly number[] = SWITCH_PUZZLE_ORDER
+): { nextStep: number; solved: boolean; reset: boolean } {
+  if (currentStep >= order.length) {
+    return { nextStep: order.length, solved: true, reset: false };
+  }
+  if (order[currentStep] === switchIndex) {
+    const nextStep = currentStep + 1;
+    return { nextStep, solved: nextStep >= order.length, reset: false };
+  }
+  return { nextStep: 0, solved: false, reset: true };
+}
+
+// === Anti-Loop / Stuck Detection Tracker (~1.5s rolling window) ===
+export interface AntiLoopSample {
+  time: number;
+  x: number;
+  y: number;
+  z: number;
+  wpId: string | null;
+}
+
+export interface AntiLoopTracker {
+  samples: AntiLoopSample[];
+  excludedWpUntil: Map<string, number>;
+  sidestepSign: 1 | -1;
+}
+
+export function createAntiLoopTracker(): AntiLoopTracker {
+  return {
+    samples: [],
+    excludedWpUntil: new Map(),
+    sidestepSign: 1,
+  };
+}
+
+export function recordAntiLoopSample(
+  tracker: AntiLoopTracker,
+  time: number,
+  pos: Vec3,
+  wpId: string | null
+): { stuck: boolean; looping: boolean; excludeWpId: string | null } {
+  tracker.samples.push({ time, x: pos.x, y: pos.y, z: pos.z, wpId });
+  const cutoff = time - 2.6;
+  while (tracker.samples.length > 0 && tracker.samples[0].time < cutoff) {
+    tracker.samples.shift();
+  }
+  for (const [id, until] of tracker.excludedWpUntil) {
+    if (time >= until) tracker.excludedWpUntil.delete(id);
+  }
+
+  let stuck = false;
+  const recentWindow = tracker.samples.filter((s) => s.time >= time - 1.55);
+  if (recentWindow.length >= 2 && time - recentWindow[0].time >= 1.4) {
+    const first = recentWindow[0];
+    const disp = distance3D(first, pos);
+    if (disp < 0.45) {
+      stuck = true;
+    }
+  }
+
+  let looping = false;
+  let excludeWpId: string | null = null;
+  if (wpId && tracker.samples.length >= 6) {
+    let transitions = 0;
+    let prev = tracker.samples[0].wpId;
+    for (let i = 1; i < tracker.samples.length; i++) {
+      const cur = tracker.samples[i].wpId;
+      if (cur === wpId && prev !== wpId) {
+        transitions++;
+      }
+      prev = cur;
+    }
+    if (transitions >= 3) {
+      looping = true;
+      excludeWpId = wpId;
+    }
+  }
+
+  if (stuck || looping) {
+    if (wpId) {
+      tracker.excludedWpUntil.set(wpId, time + 4.0);
+      excludeWpId = wpId;
+    }
+    tracker.sidestepSign = tracker.sidestepSign === 1 ? -1 : 1;
+    tracker.samples.length = 0;
+  }
+
+  return { stuck, looping, excludeWpId };
+}

@@ -234,18 +234,77 @@ export function buildItemMesh(item: ItemType, mats: MaterialLibrary): THREE.Grou
     const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.004, 0.055, 6), steelMat);
     needle.position.y = 0.09;
     group.add(barrel, cap, needle);
+  } else if (item === 'ghost_teddy') {
+    const plushMat = new THREE.MeshStandardMaterial({
+      color: 0x8d6b52,
+      roughness: 0.94,
+      metalness: 0.0,
+    });
+    const stitchMat = new THREE.MeshStandardMaterial({
+      color: 0xcab093,
+      roughness: 0.9,
+      metalness: 0.0,
+    });
+    const ribbonMat = new THREE.MeshStandardMaterial({
+      color: 0x5da9b8,
+      emissive: 0x1b4652,
+      emissiveIntensity: 0.45,
+      roughness: 0.72,
+    });
+    const buttonMat = new THREE.MeshBasicMaterial({ color: 0x121518 });
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), plushMat);
+    body.scale.set(0.95, 1.12, 0.85);
+    body.position.y = -0.02;
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), stitchMat);
+    belly.position.set(0, -0.025, 0.052);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.088, 12, 10), plushMat);
+    head.position.set(0, 0.13, 0.005);
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), stitchMat);
+    snout.position.set(0, 0.115, 0.074);
+    const earL = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 8), plushMat);
+    earL.position.set(-0.072, 0.195, 0);
+    const earR = earL.clone();
+    earR.position.x = 0.072;
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), buttonMat);
+    eyeL.position.set(-0.032, 0.145, 0.08);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.032;
+    const ribbon = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.014, 6, 12), ribbonMat);
+    ribbon.rotation.x = Math.PI / 2;
+    ribbon.position.set(0, 0.058, 0);
+    const armL = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), plushMat);
+    armL.scale.set(0.8, 1.4, 0.8);
+    armL.position.set(-0.1, 0.01, 0.03);
+    armL.rotation.z = 0.45;
+    const armR = armL.clone();
+    armR.position.x = 0.1;
+    armR.rotation.z = -0.45;
+    const legL = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), plushMat);
+    legL.scale.set(0.85, 1.25, 1.1);
+    legL.position.set(-0.055, -0.125, 0.045);
+    const legR = legL.clone();
+    legR.position.x = 0.055;
+    group.add(body, belly, head, snout, earL, earR, eyeL, eyeR, ribbon, armL, armR, legL, legR);
   } else {
-    // Master Key, Rusty Key, Gun Cabinet Key, Basement Secret Key, or Skeleton Key
+    // Master Key, Start Room Key, Rusty Key, Gun Cabinet Key, Basement Secret Key, or Skeleton Key
     const keyMat =
       item === 'master_key'
         ? mats.brass
-        : item === 'rusty_key'
-          ? redIronMat
-          : item === 'basement_secret_key'
-            ? new THREE.MeshStandardMaterial({ color: 0x62b886, roughness: 0.34, metalness: 0.86 })
-            : item === 'skeleton_key'
-              ? new THREE.MeshStandardMaterial({ color: 0xd8d3c8, roughness: 0.3, metalness: 0.9 })
-              : steelMat;
+        : item === 'start_room_key'
+          ? new THREE.MeshStandardMaterial({
+              color: 0xe6b865,
+              emissive: 0x3b2609,
+              emissiveIntensity: 0.45,
+              roughness: 0.28,
+              metalness: 0.88,
+            })
+          : item === 'rusty_key'
+            ? redIronMat
+            : item === 'basement_secret_key'
+              ? new THREE.MeshStandardMaterial({ color: 0x62b886, roughness: 0.34, metalness: 0.86 })
+              : item === 'skeleton_key'
+                ? new THREE.MeshStandardMaterial({ color: 0xd8d3c8, roughness: 0.3, metalness: 0.9 })
+                : steelMat;
     const bow = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.007, 8, 16), keyMat);
     bow.position.y = -0.07;
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.11, 8), keyMat);

@@ -10,7 +10,11 @@ import {
   ROOF_STAIR,
   ROOF_YARD_LIFT,
   ROOFTOP_Y,
+  SECOND_FLOOR_Y,
+  SECOND_STAIR,
   StaticCollider,
+  THIRD_FLOOR_Y,
+  THIRD_STAIR,
   UPPER_Y,
   WALL_BOXES,
 } from './houseLayout';
@@ -28,11 +32,20 @@ export interface ActiveStairInfo {
 const STAIR_WAYPOINT_MAP: Record<string, { bottomWpId: string; topWpId: string }> = {
   main_stair: { bottomWpId: 'wp_stair_bot', topWpId: 'UpperStairTop' },
   basement_stair: { bottomWpId: 'wp_bs_stair_bot', topWpId: 'wp_bs_stair_top' },
+  second_stair: { bottomWpId: 'wp_second_bot', topWpId: 'wp_second_top' },
+  third_stair: { bottomWpId: 'wp_third_bot', topWpId: 'wp_third_top' },
   attic_stair: { bottomWpId: 'wp_attic_bot', topWpId: 'wp_attic_top' },
   roof_stair: { bottomWpId: 'wp_roof_bot', topWpId: 'wp_roof_top' },
 };
 
-const ALL_STAIRS: StairDef[] = [MAIN_STAIR, BASEMENT_STAIR, ATTIC_STAIR, ROOF_STAIR];
+const ALL_STAIRS: StairDef[] = [
+  MAIN_STAIR,
+  BASEMENT_STAIR,
+  SECOND_STAIR,
+  THIRD_STAIR,
+  ATTIC_STAIR,
+  ROOF_STAIR,
+];
 
 export function getActiveStairAtPosition(
   x: number,
@@ -89,8 +102,12 @@ export function floorHeightAt(x: number, z: number, currentY: number, liftY?: nu
   }
 
   const roofMid = currentY > ATTIC_Y + 0.3 && currentY < ROOFTOP_Y - 0.3;
-  // Roof staircase: Attic (7.3) -> Rooftop (10.5) as z goes -5.5 -> -10.5
-  if (isOnRoofStairFootprint(x, z, roofMid ? 0.35 : 0.15) && currentY >= 5.8 && currentY <= 11.8) {
+  // Roof staircase: Attic (14.6) -> Rooftop (17.8) as z goes -5.5 -> -10.5
+  if (
+    isOnRoofStairFootprint(x, z, roofMid ? 0.35 : 0.15) &&
+    currentY >= ATTIC_Y - 1.5 &&
+    currentY <= ROOFTOP_Y + 1.3
+  ) {
     const t = Math.max(
       0,
       Math.min(1, (ROOF_STAIR.startZ - z) / (ROOF_STAIR.startZ - ROOF_STAIR.endZ))
@@ -98,22 +115,58 @@ export function floorHeightAt(x: number, z: number, currentY: number, liftY?: nu
     return ROOF_STAIR.startY + t * (ROOF_STAIR.endY - ROOF_STAIR.startY);
   }
 
-  const atticMid = currentY > UPPER_Y + 0.3 && currentY < ATTIC_Y - 0.3;
+  const atticMid = currentY > THIRD_FLOOR_Y + 0.3 && currentY < ATTIC_Y - 0.3;
   const atticMargin = atticMid ? 0.35 : 0.15;
-  // Attic staircase: Upper (3.65) -> Attic (7.3) as z goes -6.0 -> -10.5
+  // Attic staircase: 3rd Floor (10.95) -> Attic (14.6) as z goes -6.0 -> -10.5
   if (
     x >= ATTIC_STAIR.minX - atticMargin &&
     x <= ATTIC_STAIR.maxX + atticMargin &&
     z <= ATTIC_STAIR.startZ + atticMargin &&
     z >= ATTIC_STAIR.endZ - atticMargin &&
-    currentY >= 2.2 &&
-    currentY <= 8.5
+    currentY >= THIRD_FLOOR_Y - 1.4 &&
+    currentY <= ATTIC_Y + 1.2
   ) {
     const t = Math.max(
       0,
       Math.min(1, (ATTIC_STAIR.startZ - z) / (ATTIC_STAIR.startZ - ATTIC_STAIR.endZ))
     );
     return ATTIC_STAIR.startY + t * (ATTIC_STAIR.endY - ATTIC_STAIR.startY);
+  }
+
+  const thirdMid = currentY > SECOND_FLOOR_Y + 0.3 && currentY < THIRD_FLOOR_Y - 0.3;
+  const thirdMargin = thirdMid ? 0.35 : 0.15;
+  // 3rd Floor staircase: 2nd Floor (7.3) -> 3rd Floor (10.95) as z goes -6.0 -> -10.5
+  if (
+    x >= THIRD_STAIR.minX - thirdMargin &&
+    x <= THIRD_STAIR.maxX + thirdMargin &&
+    z <= THIRD_STAIR.startZ + thirdMargin &&
+    z >= THIRD_STAIR.endZ - thirdMargin &&
+    currentY >= SECOND_FLOOR_Y - 1.4 &&
+    currentY <= THIRD_FLOOR_Y + 1.2
+  ) {
+    const t = Math.max(
+      0,
+      Math.min(1, (THIRD_STAIR.startZ - z) / (THIRD_STAIR.startZ - THIRD_STAIR.endZ))
+    );
+    return THIRD_STAIR.startY + t * (THIRD_STAIR.endY - THIRD_STAIR.startY);
+  }
+
+  const secondMid = currentY > UPPER_Y + 0.3 && currentY < SECOND_FLOOR_Y - 0.3;
+  const secondMargin = secondMid ? 0.35 : 0.15;
+  // 2nd Floor staircase: Upper (3.65) -> 2nd Floor (7.3) as z goes -6.0 -> -10.5
+  if (
+    x >= SECOND_STAIR.minX - secondMargin &&
+    x <= SECOND_STAIR.maxX + secondMargin &&
+    z <= SECOND_STAIR.startZ + secondMargin &&
+    z >= SECOND_STAIR.endZ - secondMargin &&
+    currentY >= UPPER_Y - 1.4 &&
+    currentY <= SECOND_FLOOR_Y + 1.2
+  ) {
+    const t = Math.max(
+      0,
+      Math.min(1, (SECOND_STAIR.startZ - z) / (SECOND_STAIR.startZ - SECOND_STAIR.endZ))
+    );
+    return SECOND_STAIR.startY + t * (SECOND_STAIR.endY - SECOND_STAIR.startY);
   }
 
   const mainMid = currentY > GROUND_Y + 0.3 && currentY < UPPER_Y - 0.3;
@@ -154,18 +207,38 @@ export function floorHeightAt(x: number, z: number, currentY: number, liftY?: nu
     return BASEMENT_STAIR.startY + t * (BASEMENT_STAIR.endY - BASEMENT_STAIR.startY);
   }
 
-  if (currentY >= 8.9) return ROOFTOP_Y;
-  if (currentY >= 5.5) return ATTIC_Y;
+  if (currentY >= 16.2) return ROOFTOP_Y;
+  if (currentY >= 12.8) return ATTIC_Y;
+  if (currentY >= 9.15) return THIRD_FLOOR_Y;
+  if (currentY >= 5.5) return SECOND_FLOOR_Y;
   if (currentY >= 1.9) return UPPER_Y;
   if (currentY <= -1.7) return BASEMENT_Y;
   return GROUND_Y;
 }
 
 export function getRoomAtPosition(x: number, y: number, z: number): RoomId {
-  if (y >= 8.9) return 'rooftop';
-  if (y >= 5.5) {
+  if (y >= 16.2) return 'rooftop';
+  if (y >= 12.8) {
     if (isOnRoofStairFootprint(x, z)) return 'roof_stairs';
     return 'attic';
+  }
+
+  if (y >= 9.15) {
+    if (x < -4.6) {
+      return z >= -1.0 ? 'relic_room' : 'servants_quarters';
+    }
+    if (x > 4.6) return 'guest_suite';
+    if (x >= 2.25 && z <= -6.0 && z >= -10.8) return 'attic_stairs';
+    return 'third_hall';
+  }
+
+  if (y >= 5.5) {
+    if (x < -4.6) {
+      return z >= -1.0 ? 'ghost_room' : 'study_room';
+    }
+    if (x > 4.6) return 'music_parlor';
+    if (x <= -2.15 && z <= -6.0 && z >= -10.8) return 'third_stairs';
+    return 'second_hall';
   }
 
   if (y >= 1.9) {
@@ -175,7 +248,7 @@ export function getRoomAtPosition(x: number, y: number, z: number): RoomId {
     if (x > 4.6) {
       return z >= 0.0 ? 'nursery' : 'bathroom';
     }
-    if (x >= 2.25 && z <= -6.0 && z >= -10.8) return 'attic_stairs';
+    if (x >= 2.25 && z <= -6.0 && z >= -10.8) return 'second_stairs';
     return 'upper_hall';
   }
 

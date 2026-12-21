@@ -28,6 +28,8 @@ export interface UndergroundMonsterRig {
   playState(state: UndergroundMonsterAnimState, force?: boolean, timeScale?: number): void;
   update(dt: number, knockedOut: boolean): void;
   getNaturalWalkSpeed(): number;
+  startDeathDissolve?(): void;
+  resetVisuals?(): void;
 }
 
 export interface UndergroundMonsterInput {
@@ -121,6 +123,7 @@ export class UndergroundMonsterAI {
     this.lastProgressPos = { ...this.pos };
     this.audio.stopAlertAudio();
 
+    this.rig.resetVisuals?.();
     this.rig.root.position.set(this.pos.x, this.pos.y, this.pos.z);
     this.rig.root.rotation.set(0, this.yaw, 0);
     this.rig.playState('idle', true, 1.0);
@@ -152,7 +155,9 @@ export class UndergroundMonsterAI {
     this.waitTimer = 0;
     this.audio.stopAlertAudio();
     this.rig.playState('down', true, 1.0);
+    this.rig.startDeathDissolve?.();
     this.audio.playElectricStunHum(this.pos);
+    this.audio.playMonsterDissolve?.(this.pos);
   }
 
   public knockOut(duration = GRANNY_KNOCKOUT_DURATION): void {

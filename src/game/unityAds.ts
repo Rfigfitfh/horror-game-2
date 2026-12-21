@@ -4,7 +4,7 @@ export const UNITY_GAME_ID_ANDROID = '800541801';
 export const UNITY_BANNER_PLACEMENT = 'BP_Banner_Android';
 export const UNITY_INTERSTITIAL_PLACEMENT = 'BP_Interstitial_Android';
 export const UNITY_REWARDED_PLACEMENT = 'BP_Rewarded_Android';
-export const UNITY_TEST_MODE = true; // Set to false before final release
+export const UNITY_TEST_MODE = false;
 
 export interface UnityAdsInitializeOptions {
   gameId: string;

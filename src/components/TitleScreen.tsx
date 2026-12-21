@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Settings, ShieldCheck, Mail, X, Play, Copy, Check } from 'lucide-react';
 import { DEFAULT_SETTINGS, GameSettings } from '../game/settings';
-import { ActiveInputDevice, ControlMode, GameDifficulty } from '../game/types';
+import { ActiveInputDevice, GameDifficulty } from '../game/types';
 import { useMenuRemoteNavigation } from '../hooks/useMenuRemoteNavigation';
 import { HollowHouseCrest } from './ItemIcons';
 
@@ -9,18 +9,12 @@ interface TitleScreenProps {
   onStart: () => void;
   settings: GameSettings;
   onChangeSettings: (next: GameSettings) => void;
+  onOpenCustomizeControls: () => void;
   detectedInput: ActiveInputDevice;
 }
 
 type ActiveModal = 'none' | 'settings' | 'privacy' | 'contact';
 const CONTACT_EMAIL = 'sumitdal125@gmail.com';
-const CONTROL_MODES: { mode: ControlMode; label: string }[] = [
-  { mode: 'auto', label: 'Auto' },
-  { mode: 'pc', label: 'PC' },
-  { mode: 'touch', label: 'Touch' },
-  { mode: 'gamepad', label: 'Gamepad' },
-  { mode: 'fire_tv', label: 'Fire TV' },
-];
 const DIFFICULTIES: { mode: GameDifficulty; label: string }[] = [
   { mode: 'easy', label: 'Easy' },
   { mode: 'hard', label: 'Hard' },
@@ -30,6 +24,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStart,
   settings,
   onChangeSettings,
+  onOpenCustomizeControls,
   detectedInput,
 }) => {
   const [modal, setModal] = useState<ActiveModal>('none');
@@ -69,46 +64,54 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     });
   };
 
-  const activeControlHintMode: ActiveInputDevice =
-    settings.controlMode === 'auto' ? detectedInput : settings.controlMode;
-
   const controlsHintText =
-    activeControlHintMode === 'touch'
-      ? 'Left Stick Move · Right Stick / Drag Look · Sprint Toggle · Use / Hide · Crouch · Drop · Throw'
-      : activeControlHintMode === 'gamepad'
+    detectedInput === 'touch'
+      ? 'Left Stick Move · Right Stick / Drag Look · Sprint · Use / Hide · Crouch · Drop · Throw'
+      : detectedInput === 'gamepad'
         ? 'L-Stick Move · R-Stick Look · LT Sprint · A Use/Hide · B Crouch · X Drop · Y Throw · LB/RB Tranq · RT Fire · Start Pause'
-        : activeControlHintMode === 'fire_tv'
-          ? 'D-Pad Up/Down Move · Left/Right Turn · Select Interact · Back / Play-Pause Pause · Settings for Mouse/Touch'
-          : 'W/A/S/D Move · Shift Sprint · C Crouch · E Interact · G / RMB Throw · 1 / Click Tranquilizer · Q Drop · P Pause';
+        : detectedInput === 'fire_tv'
+          ? 'D-Pad Up/Down Move · Left/Right Turn · Select Interact · Back / Play-Pause Pause'
+          : 'W/A/S/D Move · Shift Sprint · C Crouch · E Interact · G / RMB Throw · 1 / Click Tranq · Q Drop · P Pause';
 
   return (
     <div
       data-testid="title-screen"
-      className="title-screen-shell fixed inset-0 z-20 flex flex-col justify-between pointer-events-auto bg-gradient-to-r from-[#040508]/92 via-[#040508]/58 to-[#040508]/25"
+      className="title-screen-shell fixed inset-0 z-20 flex flex-col justify-between pointer-events-auto"
     >
+      {/* Atmospheric vignette, candle/moonlight rim lighting & film grain */}
+      <div className="horror-vignette fixed inset-0 -z-10" aria-hidden="true" />
+      <div className="horror-grain fixed inset-0 -z-10" aria-hidden="true" />
+
+      {/* Top Victorian header rail */}
       <div className="flex items-center justify-between gap-3 shrink-0">
-        <span className="text-[11px] sm:text-xs tracking-[0.22em] text-[#a49c91] uppercase truncate">
-          5-Day Survival Horror
-        </span>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="h-[1px] w-6 bg-[#b8925a]/60 shrink-0" aria-hidden="true" />
+          <span className="text-[10px] sm:text-xs tracking-[0.26em] text-[#c2ab83] uppercase truncate font-medium">
+            5-Day Survival Horror
+          </span>
+        </div>
       </div>
 
+      {/* Main content area */}
       <div className="title-main-content my-auto min-h-0">
         <div className="min-w-0">
-          <div className="title-crest text-[#c5a36c]">
-            <HollowHouseCrest className="w-full h-full" />
+          <div className="title-crest text-[#c9a366]">
+            <HollowHouseCrest className="w-full h-full drop-shadow-[0_2px_10px_rgba(196,136,68,0.3)]" />
           </div>
-          <h1 className="title-heading font-display font-semibold tracking-tight text-[#f2ece3] mb-4">
+          <h1 className="title-heading horror-title-glow font-display font-semibold tracking-tight text-[#f4ecdf] mb-3.5">
             The 5th Day: Undead Manor
           </h1>
-          <p className="title-desc text-[#b8b0a5] max-w-md mb-6 line-clamp-2 sm:line-clamp-3">
-            Escape a moonlit manor via the Backyard, Rooftop, or Train Tunnel—stay quiet while the
-            zombie stalks the halls.
+          <p className="title-desc text-[#c0b5a4] max-w-md mb-5 line-clamp-2 sm:line-clamp-3">
+            Unlock the bedroom, cross five haunted floors, solve the Ghost Room riddle, and escape
+            via Front Door, Yard Gate, or Underground Train.
           </p>
         </div>
 
         <div className="title-actions-panel">
-          <div className="title-difficulty-bar inline-flex items-center gap-1 p-1 rounded-md bg-[#11151d]/92 border border-white/10 mb-5">
-            <span className="px-2.5 text-xs text-[#9b948a]">Difficulty</span>
+          <div className="title-difficulty-bar horror-plate inline-flex items-center gap-1 p-1 rounded mb-4">
+            <span className="px-2.5 text-[11px] uppercase tracking-[0.14em] text-[#b39c79]">
+              Difficulty
+            </span>
             <div data-testid="title-difficulty" className="flex items-center gap-1">
               {DIFFICULTIES.map((entry) => (
                 <button
@@ -121,10 +124,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       difficulty: entry.mode,
                     })
                   }
-                  className={`px-3.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
+                  className={`px-3.5 py-1 text-xs font-semibold rounded-sm transition-colors cursor-pointer ${
                     settings.difficulty === entry.mode
-                      ? 'bg-[#8f2622] text-[#f5efe6]'
-                      : 'text-[#b5ada2] hover:text-white'
+                      ? 'bg-[#7d1f1c] text-[#f8efe2] border border-[#c96e52]/60'
+                      : 'text-[#afa494] hover:text-[#f5ece0] border border-transparent'
                   }`}
                 >
                   {entry.label}
@@ -133,7 +136,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </div>
           </div>
 
-          <div className="title-buttons-row flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
+          <div className="title-buttons-row flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
             <button
               type="button"
               data-start="true"
@@ -141,7 +144,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 e.currentTarget.blur();
                 onStart();
               }}
-              className="title-play-btn flex items-center justify-center gap-2.5 px-7 py-3.5 text-sm font-semibold tracking-wide text-[#f6f1ea] bg-[#8f2622] hover:bg-[#a82e29] active:scale-[0.99] rounded-md border border-[#c74944]/45 transition-all cursor-pointer shadow-lg whitespace-nowrap"
+              className="title-play-btn horror-btn-primary flex items-center justify-center gap-2.5 px-7 py-3 text-sm font-semibold tracking-[0.12em] uppercase rounded-sm cursor-pointer whitespace-nowrap"
             >
               <Play className="w-4 h-4 fill-current shrink-0" />
               <span>Play</span>
@@ -150,18 +153,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <button
               type="button"
               onClick={() => setModal('settings')}
-              className="title-secondary-btn flex items-center justify-center gap-2 px-4 py-3.5 text-sm font-medium text-[#e4ddd3] bg-[#121721]/92 hover:bg-[#1a2130] border border-white/12 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+              className="title-secondary-btn horror-btn-secondary flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium rounded-sm cursor-pointer whitespace-nowrap"
             >
-              <Settings className="w-4 h-4 text-[#c5a36c] shrink-0" />
+              <Settings className="w-4 h-4 text-[#c9a366] shrink-0" />
               <span>Settings</span>
             </button>
 
             <button
               type="button"
               onClick={() => setModal('privacy')}
-              className="title-secondary-btn flex items-center justify-center gap-2 px-4 py-3.5 text-sm font-medium text-[#cfc7bc] bg-[#121721]/85 hover:bg-[#1a2130] border border-white/10 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+              className="title-secondary-btn horror-btn-secondary flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium rounded-sm cursor-pointer whitespace-nowrap"
             >
-              <ShieldCheck className="w-4 h-4 text-[#9ea7b4] shrink-0" />
+              <ShieldCheck className="w-4 h-4 text-[#9ea8b6] shrink-0" />
               <span>Privacy Policy</span>
             </button>
 
@@ -172,45 +175,55 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 setEmailCopied(false);
                 setModal('contact');
               }}
-              className="title-secondary-btn flex items-center justify-center gap-2 px-4 py-3.5 text-sm font-medium text-[#cfc7bc] bg-[#121721]/85 hover:bg-[#1a2130] border border-white/10 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+              className="title-secondary-btn horror-btn-secondary flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium rounded-sm cursor-pointer whitespace-nowrap"
             >
-              <Mail className="w-4 h-4 text-[#9ea7b4] shrink-0" />
+              <Mail className="w-4 h-4 text-[#9ea8b6] shrink-0" />
               <span>Contact Us</span>
             </button>
           </div>
         </div>
       </div>
 
-      <div
-        data-testid="title-controls-hint"
-        className="title-controls-footer shrink-0 text-xs text-[#958d82] tracking-wide border-t border-white/10 pt-3"
-      >
-        {controlsHintText}
+      {/* Controls Hint & Dedicated Reserved Banner Safe-Area Slot */}
+      <div className="shrink-0 flex flex-col">
+        <div
+          data-testid="title-controls-hint"
+          className="title-controls-footer text-xs text-[#a59987] tracking-wide border-t border-[#b8925a]/22 pt-2.5 pb-1.5"
+        >
+          {controlsHintText}
+        </div>
+        <div
+          data-testid="banner-safe-slot"
+          className="banner-safe-slot"
+          aria-hidden="true"
+        />
       </div>
 
-      {/* Settings Modal */}
+      {/* Settings Modal (automatic device input detection only) */}
       {modal === 'settings' && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Game Settings"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-[#04060a]/84 p-3 sm:p-4"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#040508]/88 p-3 sm:p-4"
         >
-          <div className="w-full max-w-md max-h-[calc(100dvh-24px)] overflow-y-auto bg-[#0d1118] border border-white/14 rounded-lg p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-5">
-              <h2 className="font-display text-3xl font-semibold text-[#f2ece3]">Settings</h2>
+          <div className="horror-plate w-full max-w-xl max-h-[calc(100dvh-16px)] overflow-y-auto rounded p-3.5 sm:p-5">
+            <div className="flex items-center justify-between mb-3 border-b border-[#b8925a]/22 pb-2">
+              <h2 className="font-display text-2xl font-semibold text-[#f4ecdf] leading-none">
+                Settings
+              </h2>
               <button
                 type="button"
                 aria-label="Close Settings"
                 onClick={() => setModal('none')}
-                className="p-1.5 rounded text-[#9c9489] hover:text-white hover:bg-white/5 cursor-pointer"
+                className="p-1 rounded text-[#9c9489] hover:text-white hover:bg-white/5 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex flex-col gap-4 mb-6">
-              <label className="flex flex-col gap-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2.5 mb-3.5">
+              <label className="flex flex-col gap-1">
                 <div className="flex justify-between text-xs text-[#d6cec3]">
                   <span>Master Volume</span>
                   <span className="font-mono-num">{Math.round(settings.masterVolume * 100)}%</span>
@@ -225,7 +238,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 />
               </label>
 
-              <label className="flex flex-col gap-1.5">
+              <label className="flex flex-col gap-1">
                 <div className="flex justify-between text-xs text-[#d6cec3]">
                   <span>SFX Volume</span>
                   <span className="font-mono-num">{Math.round(settings.sfxVolume * 100)}%</span>
@@ -240,9 +253,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 />
               </label>
 
-              <label className="flex flex-col gap-1.5">
+              <label className="flex flex-col gap-1">
                 <div className="flex justify-between text-xs text-[#d6cec3]">
-                  <span>Music & Ambience Volume</span>
+                  <span>Music &amp; Ambience</span>
                   <span className="font-mono-num">{Math.round(settings.musicVolume * 100)}%</span>
                 </div>
                 <input
@@ -255,7 +268,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 />
               </label>
 
-              <label className="flex flex-col gap-1.5">
+              <label className="flex flex-col gap-1">
                 <div className="flex justify-between text-xs text-[#d6cec3]">
                   <span>Mouse / Look Sensitivity</span>
                   <span className="font-mono-num">{settings.mouseSensitivity.toFixed(2)}x</span>
@@ -266,20 +279,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   max={250}
                   value={Math.round(settings.mouseSensitivity * 100)}
                   onChange={(e) => updateSlider('mouseSensitivity', Number(e.target.value) / 100)}
-                  className="accent-[#c5a36c] cursor-pointer"
+                  className="accent-[#c9a366] cursor-pointer"
                 />
               </label>
 
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-1">
                 <div className="flex justify-between text-xs text-[#d6cec3]">
                   <span>Difficulty</span>
-                  <span className="font-mono-num uppercase text-[#c5a36c]">
+                  <span className="font-mono-num uppercase text-[#c9a366]">
                     {settings.difficulty}
                   </span>
                 </div>
                 <div
                   data-testid="settings-difficulty"
-                  className="grid grid-cols-2 gap-1 p-1 rounded-md bg-[#141923] border border-white/10"
+                  className="grid grid-cols-2 gap-1 p-1 rounded-sm bg-[#0f0e10] border border-[#b8925a]/25"
                 >
                   {DIFFICULTIES.map((entry) => (
                     <button
@@ -292,9 +305,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           difficulty: entry.mode,
                         })
                       }
-                      className={`py-1.5 px-2 text-xs font-medium rounded transition-colors cursor-pointer ${
+                      className={`py-1.5 px-2 text-xs font-semibold rounded-sm transition-colors cursor-pointer ${
                         settings.difficulty === entry.mode
-                          ? 'bg-[#8f2622] text-[#f5efe6]'
+                          ? 'bg-[#7d1f1c] text-[#f8efe2]'
                           : 'text-[#b5ada2] hover:text-white'
                       }`}
                     >
@@ -304,53 +317,31 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <div className="flex justify-between text-xs text-[#d6cec3]">
-                  <span>Controls Mode</span>
-                  <span className="font-mono-num uppercase text-[#c5a36c]">
-                    {settings.controlMode.replace('_', ' ')}
-                  </span>
-                </div>
-                <div
-                  data-testid="settings-control-mode"
-                  className="grid grid-cols-5 gap-1 p-1 rounded-md bg-[#141923] border border-white/10"
+              <div className="flex flex-col justify-end">
+                <button
+                  type="button"
+                  data-testid="title-customize-controls-btn"
+                  onClick={onOpenCustomizeControls}
+                  className="horror-btn-secondary w-full flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold tracking-wide rounded-sm cursor-pointer"
                 >
-                  {CONTROL_MODES.map((entry) => (
-                    <button
-                      key={entry.mode}
-                      type="button"
-                      data-control-mode={entry.mode}
-                      onClick={() =>
-                        onChangeSettings({
-                          ...settings,
-                          controlMode: entry.mode,
-                        })
-                      }
-                      className={`py-1.5 px-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
-                        settings.controlMode === entry.mode
-                          ? 'bg-[#8f2622] text-[#f5efe6]'
-                          : 'text-[#b5ada2] hover:text-white'
-                      }`}
-                    >
-                      {entry.label}
-                    </button>
-                  ))}
-                </div>
+                  <Settings className="w-3.5 h-3.5 text-[#c9a366]" />
+                  <span>Customize Controls</span>
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#b8925a]/22">
               <button
                 type="button"
                 onClick={() => onChangeSettings({ ...DEFAULT_SETTINGS })}
-                className="px-4 py-2 text-xs font-medium text-[#b5ada2] hover:text-white bg-[#171d27] border border-white/10 rounded-md cursor-pointer"
+                className="horror-btn-secondary px-4 py-2 text-xs font-medium rounded-sm cursor-pointer"
               >
                 Reset Defaults
               </button>
               <button
                 type="button"
                 onClick={() => setModal('none')}
-                className="px-6 py-2 text-sm font-semibold text-[#f5efe6] bg-[#8f2622] hover:bg-[#a82e29] rounded-md cursor-pointer"
+                className="horror-btn-primary px-6 py-2 text-sm font-semibold rounded-sm cursor-pointer"
               >
                 Done
               </button>
@@ -365,15 +356,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Privacy Policy"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-[#04060a]/84 p-4"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#040508]/88 p-4"
         >
-          <div className="w-full max-w-lg max-h-[calc(100dvh-24px)] overflow-y-auto bg-[#0d1118] border border-white/14 rounded-lg p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/10">
+          <div className="horror-plate w-full max-w-lg max-h-[calc(100dvh-24px)] overflow-y-auto rounded p-5 sm:p-6">
+            <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#b8925a]/22">
               <div>
-                <p className="text-[11px] tracking-[0.2em] uppercase text-[#c5a36c]">
+                <p className="text-[11px] tracking-[0.2em] uppercase text-[#c9a366]">
                   The 5th Day: Undead Manor
                 </p>
-                <h2 className="font-display text-3xl font-semibold text-[#f2ece3]">Privacy Policy</h2>
+                <h2 className="font-display text-3xl font-semibold text-[#f4ecdf]">Privacy Policy</h2>
               </div>
               <button
                 type="button"
@@ -384,13 +375,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="space-y-4 text-sm text-[#bab2a7] leading-relaxed mb-6">
+            <div className="space-y-4 text-sm text-[#c2b8a8] leading-relaxed mb-6">
               <section>
                 <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#e2c286] mb-1">
                   1. Information We Collect
                 </h3>
                 <p>
-                  <strong className="text-[#f2ece3] font-medium">The 5th Day: Undead Manor</strong>{' '}
+                  <strong className="text-[#f4ecdf] font-medium">The 5th Day: Undead Manor</strong>{' '}
                   runs locally in your web browser. We do not require user accounts and do not
                   collect, store, or transmit personal names, passwords, microphone audio, webcam
                   video, gameplay recordings, or sensitive personal information.
@@ -405,7 +396,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   Your Master, SFX, and Music volume sliders along with mouse sensitivity settings
                   are saved strictly on your own device via browser{' '}
                   <code className="font-mono-num text-xs text-[#e6dfd4]">localStorage</code>{' '}
-                  (<code className="font-mono-num text-xs text-[#e6dfd4]">hollow_house_settings_v1</code>).
+                  (<code className="font-mono-num text-xs text-[#e6dfd4]">hollow_house_settings_v1</code>{' '}
+                  and <code className="font-mono-num text-xs text-[#e6dfd4]">undead_manor_touch_layout_v1</code>).
                   No tracking cookies or cross-site advertising profiles are used, and you can
                   reset saved settings anytime inside the Settings menu.
                 </p>
@@ -442,11 +434,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </p>
               </section>
             </div>
-            <div className="flex justify-end pt-3 border-t border-white/10">
+            <div className="flex justify-end pt-3 border-t border-[#b8925a]/22">
               <button
                 type="button"
                 onClick={() => setModal('none')}
-                className="px-6 py-2 text-sm font-semibold text-[#f5efe6] bg-[#8f2622] hover:bg-[#a82e29] rounded-md cursor-pointer"
+                className="horror-btn-primary px-6 py-2 text-sm font-semibold rounded-sm cursor-pointer"
               >
                 Close
               </button>
@@ -461,15 +453,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Contact Us"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-[#04060a]/84 p-4"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#040508]/88 p-4"
         >
-          <div className="w-full max-w-md max-h-[calc(100dvh-24px)] overflow-y-auto bg-[#0d1118] border border-white/14 rounded-lg p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
+          <div className="horror-plate w-full max-w-md max-h-[calc(100dvh-24px)] overflow-y-auto rounded p-5 sm:p-6">
+            <div className="flex items-center justify-between mb-4 border-b border-[#b8925a]/22 pb-3">
               <div>
-                <p className="text-[11px] tracking-[0.2em] uppercase text-[#c5a36c]">
+                <p className="text-[11px] tracking-[0.2em] uppercase text-[#c9a366]">
                   The 5th Day: Undead Manor
                 </p>
-                <h2 className="font-display text-3xl font-semibold text-[#f2ece3]">Contact Us</h2>
+                <h2 className="font-display text-3xl font-semibold text-[#f4ecdf]">Contact Us</h2>
               </div>
               <button
                 type="button"
@@ -480,11 +472,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-sm text-[#bab2a7] leading-relaxed mb-3">
+            <p className="text-sm text-[#c2b8a8] leading-relaxed mb-3">
               Found a bug inside the Undead Manor or want to share feedback? Reach the developer
               directly at:
             </p>
-            <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-md bg-[#141924] border border-white/12 mb-4">
+            <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-sm bg-[#0f0e10] border border-[#b8925a]/28 mb-4">
               <a
                 href={`mailto:${CONTACT_EMAIL}`}
                 className="text-sm font-medium text-[#e2c286] hover:text-white underline truncate"
@@ -506,7 +498,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   }
                   setEmailCopied(true);
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-[#f2ece3] bg-[#1e2636] hover:bg-[#293347] border border-white/10 rounded cursor-pointer shrink-0"
+                className="horror-btn-secondary flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-sm cursor-pointer shrink-0"
               >
                 {emailCopied ? (
                   <>
@@ -522,7 +514,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </button>
             </div>
             {contactSent ? (
-              <div className="p-3.5 rounded-md bg-[#122419] border border-[#3e8558]/40 text-xs text-[#a5e0b8] mb-5">
+              <div className="p-3.5 rounded-sm bg-[#122419] border border-[#3e8558]/40 text-xs text-[#a5e0b8] mb-5">
                 Message noted locally. Thank you for playing The 5th Day: Undead Manor — for direct
                 support, email {CONTACT_EMAIL}.
               </div>
@@ -538,17 +530,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   type="email"
                   required
                   placeholder="your.email@example.com"
-                  className="px-3 py-2 text-sm rounded-md bg-[#141924] border border-white/12 text-[#f2ece3] placeholder:text-[#6f6a62] focus:outline-none focus:border-[#c5a36c]"
+                  className="px-3 py-2 text-sm rounded-sm bg-[#0f0e10] border border-[#b8925a]/25 text-[#f4ecdf] placeholder:text-[#7a7062] focus:outline-none focus:border-[#c9a366]"
                 />
                 <textarea
                   rows={3}
                   required
                   placeholder="Describe your feedback or bug report..."
-                  className="px-3 py-2 text-sm rounded-md bg-[#141924] border border-white/12 text-[#f2ece3] placeholder:text-[#6f6a62] focus:outline-none focus:border-[#c5a36c] resize-none"
+                  className="px-3 py-2 text-sm rounded-sm bg-[#0f0e10] border border-[#b8925a]/25 text-[#f4ecdf] placeholder:text-[#7a7062] focus:outline-none focus:border-[#c9a366] resize-none"
                 />
                 <button
                   type="submit"
-                  className="py-2.5 px-4 text-sm font-semibold text-[#f5efe6] bg-[#8f2622] hover:bg-[#a82e29] rounded-md cursor-pointer"
+                  className="horror-btn-primary py-2.5 px-4 text-sm font-semibold rounded-sm cursor-pointer"
                 >
                   Send Feedback
                 </button>
@@ -558,7 +550,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setModal('none')}
-                className="px-5 py-2 text-xs font-medium text-[#cfc7bc] bg-[#171d27] hover:bg-[#202836] border border-white/10 rounded-md cursor-pointer"
+                className="horror-btn-secondary px-5 py-2 text-xs font-medium rounded-sm cursor-pointer"
               >
                 Close
               </button>

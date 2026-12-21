@@ -31,6 +31,8 @@ export type ItemType =
   | 'gun_cabinet_key'
   | 'basement_secret_key'
   | 'skeleton_key'
+  | 'start_room_key'
+  | 'ghost_teddy'
   | 'bandage'
   | 'medkit'
   | 'adrenaline_shot'
@@ -73,6 +75,16 @@ export type RoomId =
   | 'zombie_bedroom'
   | 'nursery'
   | 'bathroom'
+  | 'second_stairs'
+  | 'second_hall'
+  | 'ghost_room'
+  | 'study_room'
+  | 'music_parlor'
+  | 'third_stairs'
+  | 'third_hall'
+  | 'relic_room'
+  | 'servants_quarters'
+  | 'guest_suite'
   | 'attic_stairs'
   | 'attic'
   | 'roof_stairs'
@@ -157,6 +169,7 @@ export interface DoorDef {
   isRoofHatch?: boolean;
   isExecutionDoor?: boolean;
   isBasementSecretDoor?: boolean;
+  isStartRoomDoor?: boolean;
   planksCount?: number;
 }
 
@@ -164,13 +177,14 @@ export type CutsceneStage = 'waking' | 'turning' | 'exiting' | 'slamming' | 'don
 
 export interface ContainerDef {
   id: string;
-  kind: 'drawer' | 'cabinet' | 'wardrobe_stash' | 'crate' | 'table' | 'gun_cabinet';
+  kind: 'drawer' | 'cabinet' | 'wardrobe_stash' | 'crate' | 'table' | 'gun_cabinet' | 'keypad_safe';
   room: RoomId;
   x: number;
   y: number;
   z: number;
   rotY: number;
   requiresTool?: 'crowbar' | 'gun_cabinet_key';
+  requiresKeypad?: boolean;
 }
 
 export interface HidingSpotDef {
@@ -283,7 +297,16 @@ export interface GameHudState {
   statusMessage: string | null;
   bookOpen: boolean;
   clueNoteOpen: boolean;
+  activeClueKind: 'basement' | 'start_room' | 'switches' | 'keypad';
+  activeClueText: string;
   basementSecretUnlocked: boolean;
+  startRoomUnlocked: boolean;
+  keypadOpen: boolean;
+  keypadUnlocked: boolean;
+  switchPuzzleCount: number;
+  switchPuzzleSolved: boolean;
+  ghostRequestActive: boolean;
+  ghostQuestDone: boolean;
   difficulty: GameDifficulty;
   controlMode: ControlMode;
   detectedInput: ActiveInputDevice;

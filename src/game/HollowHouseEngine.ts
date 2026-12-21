@@ -19,6 +19,7 @@ import {
 import {
   CREAKY_ZONES,
   EXECUTION_ROOM_CENTER,
+  GHOST_NPC_POS,
   GROUND_Y,
   GUARD_DOG_POS,
   PLAYER_EYE_CROUCH,
@@ -59,6 +60,7 @@ import {
   distance3D,
   evaluatePaintingProximityTrigger,
   FreightLiftState,
+  generateKeypadCode,
   getLiftDynamicColliders,
   getReloadedAmmoCount,
   getThrowableWorldSpawns,
@@ -72,12 +74,15 @@ import {
   MAX_THROWABLES,
   nextDayOrGameOver,
   pickRandomZombieSpawn,
+  pressSwitchPuzzle,
   randomizeItemSpawns,
   shouldDispatchRoomStayHunter,
   shouldPunishHidingPlayer,
   shouldTriggerEnrageMode,
   stepFreightLift,
+  SWITCH_PUZZLE_ORDER,
   TRANQ_MAX_AMMO,
+  verifyKeypadCode,
   ZOMBIE_START_ROOM_CHECK_DELAY,
   ZOMBIE_STRIKE_RANGE,
   ZOMBIE_TENSION_MUSIC_RADIUS,
@@ -186,6 +191,7 @@ export class HollowHouseEngine {
   private caughtBy: 'main' | 'underground' = 'main';
   private bookOpen = false;
   private clueNoteOpen = false;
+  private activeClueKind: 'basement' | 'start_room' | 'switches' | 'keypad' = 'basement';
   private hiddenLockerOpenedOnce = false;
 
   // Game state
@@ -201,6 +207,15 @@ export class HollowHouseEngine {
   private basementPlanksRemaining = 1;
   private basementSecretUnlocked = false;
   private gunCabinetUnlocked = false;
+  private startRoomUnlocked = false;
+  private keypadOpen = false;
+  private keypadUnlocked = false;
+  private keypadCode = generateKeypadCode();
+  private switchStep = 0;
+  private switchPuzzleSolved = false;
+  private ghostRequestActive = false;
+  private ghostQuestDone = false;
+  private ghostWhisperPlayed = false;
   private isEnraged = false;
   private discoveredEscapeItems = new Set<ItemType>();
   private lastZombieSpawnId: string | null = null;
@@ -256,6 +271,7 @@ export class HollowHouseEngine {
   private touchMoveY = 0;
   private touchLookStickX = 0;
   private touchLookStickY = 0;
+  private touchLookSensitivity = 1.0;
   private touchSprintToggle = false;
   private detectedInput: ActiveInputDevice = 'pc';
   private lastTouchMs = 0;
@@ -445,7 +461,7 @@ export class HollowHouseEngine {
     this.dustPositions = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       this.dustPositions[i * 3] = (Math.random() - 0.5) * 28;
-      this.dustPositions[i * 3 + 1] = -3.4 + Math.random() * 14.0;
+      this.dustPositions[i * 3 + 1] = -3.4 + Math.random() * 21.5;
       this.dustPositions[i * 3 + 2] = -14 + Math.random() * 25;
     }
     const geo = new THREE.BufferGeometry();
@@ -626,6 +642,16 @@ export class HollowHouseEngine {
     this.basementPlanksRemaining = 1;
     this.basementSecretUnlocked = false;
     this.gunCabinetUnlocked = false;
+    this.startRoomUnlocked = false;
+    this.keypadOpen = false;
+    this.keypadUnlocked = false;
+    this.keypadCode = generateKeypadCode();
+    this.switchStep = 0;
+    this.switchPuzzleSolved = false;
+    this.ghostRequestActive = false;
+    this.ghostQuestDone = false;
+    this.ghostWhisperPlayed = false;
+    this.activeClueKind = 'basement';
     this.isEnraged = false;
     this.discoveredEscapeItems.clear();
     this.caughtBy = 'main';
@@ -705,6 +731,24 @@ export class HollowHouseEngine {
     this.house.guardDog.barkAnimTimer = 0;
     this.house.guardDog.barkCooldown = 0;
     this.house.guardDog.update(0.016);
+
+    this.house.ghost.reset();
+    this.house.ghostHitMesh.visible = true;
+    for (const sw of this.house.switches) {
+      sw.isOn = false;
+      sw.lever.rotation.x = 0.42;
+      sw.ledMat.emissiveIntensity = 0.55;
+    }
+    const safeObj = this.house.containers.find((c) => c.def.kind === 'keypad_safe');
+    if (safeObj) {
+      safeObj.isLockedByKeypad = true;
+      safeObj.isOpen = false;
+      safeObj.openProgress = 0;
+      if (safeObj.keypadLedMat) {
+        safeObj.keypadLedMat.color.setHex(0xd63636);
+        safeObj.keypadLedMat.emissive.setHex(0xd62424);
+      }
+    }
 
     this.spawnRandomizedItems();
     this.updateHandItemVisual();
@@ -885,10 +929,12 @@ export class HollowHouseEngine {
     this.emitHud();
   }
 
-  public openClueNote(): void {
+  public openClueNote(kind: 'basement' | 'start_room' | 'switches' | 'keypad' = 'basement'): void {
     if (this.phase !== 'playing') return;
+    this.activeClueKind = kind;
     this.clueNoteOpen = true;
     this.bookOpen = false;
+    this.keypadOpen = false;
     this.keys.clear();
     this.isDraggingLook = false;
     this.exitPointerLock();
@@ -900,6 +946,65 @@ export class HollowHouseEngine {
     if (!this.clueNoteOpen) return;
     this.clueNoteOpen = false;
     this.emitHud();
+  }
+
+  private getActiveClueText(): string {
+    switch (this.activeClueKind) {
+      case 'start_room':
+        return 'The Master Bedroom door is locked from the outside. Search the antique dresser or vanity drawer inside this room for the Bedroom Key — only then can you step into the corridor.';
+      case 'switches':
+        return 'Three iron breaker switches line the upper wings. Flip them in order: I. Amber Switch (2F Study), III. Silver Switch (3F Relic Chamber), then II. Crimson Switch (2F Music Parlor).';
+      case 'keypad':
+        return `The steel safe in the 3rd-floor Relic Chamber holds the Bolt Cutters. Scratch marks beneath the brass faceplate reveal its four-digit code: ${this.keypadCode}.`;
+      case 'basement':
+      default:
+        return 'Behind the basement stairwell stands a riveted vault door. Find the Basement Secret Key (or a Skeleton Key) hidden inside the manor to open the Lower Vault.';
+    }
+  }
+
+  public openKeypad(): void {
+    if (this.phase !== 'playing' || this.keypadUnlocked) return;
+    this.keypadOpen = true;
+    this.bookOpen = false;
+    this.clueNoteOpen = false;
+    this.keys.clear();
+    this.isDraggingLook = false;
+    this.exitPointerLock();
+    this.audio.playKeypadBeep(true);
+    this.emitHud();
+  }
+
+  public closeKeypad(): void {
+    if (!this.keypadOpen) return;
+    this.keypadOpen = false;
+    this.emitHud();
+  }
+
+  public submitKeypadCode(code: string): boolean {
+    if (this.keypadUnlocked) return true;
+    const ok = verifyKeypadCode(code, this.keypadCode);
+    this.audio.playKeypadBeep(ok);
+    if (!ok) {
+      this.showStatus('Wrong code — red buzzer! Check the Music Parlor note on Floor 2.');
+      this.emitHud();
+      return false;
+    }
+    this.keypadUnlocked = true;
+    this.keypadOpen = false;
+    const safeObj = this.house.containers.find((c) => c.def.kind === 'keypad_safe');
+    if (safeObj) {
+      safeObj.isLockedByKeypad = false;
+      safeObj.isOpen = true;
+      if (safeObj.keypadLedMat) {
+        safeObj.keypadLedMat.color.setHex(0x46e06b);
+        safeObj.keypadLedMat.emissive.setHex(0x1f9e3e);
+      }
+      this.revealItemsInContainer(safeObj.def.id);
+    }
+    this.audio.playUnlock({ x: -12.6, y: 11.4, z: 3.4 });
+    this.showStatus('Safe unlocked! Take the Bolt Cutters inside.');
+    this.emitHud();
+    return true;
   }
 
   public resumeGame(): void {
@@ -915,6 +1020,7 @@ export class HollowHouseEngine {
     if (this.phase !== 'playing') return;
     this.bookOpen = false;
     this.clueNoteOpen = false;
+    this.keypadOpen = false;
     this.keys.clear();
     this.exitPointerLock();
     this.audio.setPaused(true);
@@ -927,6 +1033,7 @@ export class HollowHouseEngine {
     if (this.adTransitionPending) return;
     this.bookOpen = false;
     this.clueNoteOpen = false;
+    this.keypadOpen = false;
     this.keys.clear();
     this.exitPointerLock();
     this.audio.stopAlertAudio();
@@ -1138,10 +1245,15 @@ export class HollowHouseEngine {
     this.emitHud();
   }
 
+  public setTouchLookSensitivity(value: number): void {
+    const n = Number.isFinite(value) ? value : 1.0;
+    this.touchLookSensitivity = Math.max(0.3, Math.min(2.5, n));
+  }
+
   public addTouchLook(dx: number, dy: number): void {
     if (this.phase !== 'playing') return;
     this.setDetectedInput('touch');
-    const sens = 0.0042 * this.settings.mouseSensitivity;
+    const sens = 0.0042 * this.settings.mouseSensitivity * this.touchLookSensitivity;
     this.playerYaw -= dx * sens;
     this.playerPitch = Math.max(-1.32, Math.min(1.32, this.playerPitch - dy * sens));
   }
@@ -1246,7 +1358,19 @@ export class HollowHouseEngine {
     }
 
     if (kind === 'clue_note') {
-      this.openClueNote();
+      const ck = (this.currentTarget.userData.clueKind as 'basement' | 'start_room' | 'switches' | 'keypad') ?? 'basement';
+      this.openClueNote(ck);
+      return;
+    }
+
+    if (kind === 'wall_switch') {
+      const idx = this.currentTarget.userData.switchIndex as number;
+      this.interactWallSwitch(idx);
+      return;
+    }
+
+    if (kind === 'ghost_npc') {
+      this.interactGhost();
       return;
     }
 
@@ -1549,14 +1673,20 @@ export class HollowHouseEngine {
       return;
     }
 
+    if (c.isLockedByKeypad) {
+      this.openKeypad();
+      return;
+    }
+
     if (
       c.def.kind === 'drawer' ||
       c.def.kind === 'cabinet' ||
       c.def.kind === 'wardrobe_stash' ||
-      c.def.kind === 'gun_cabinet'
+      c.def.kind === 'gun_cabinet' ||
+      c.def.kind === 'keypad_safe'
     ) {
       c.isOpen = !c.isOpen;
-      if (c.def.kind === 'gun_cabinet') {
+      if (c.def.kind === 'gun_cabinet' || c.def.kind === 'keypad_safe') {
         this.audio.playDoorCreak(c.def, c.isOpen);
       } else {
         this.audio.playDrawerOpen(c.def);
@@ -1567,6 +1697,68 @@ export class HollowHouseEngine {
       }
       this.emitHud();
     }
+  }
+
+  private interactWallSwitch(switchIndex: number): void {
+    if (this.switchPuzzleSolved) {
+      this.showStatus('All three breaker switches are already aligned.');
+      this.emitHud();
+      return;
+    }
+    const res = pressSwitchPuzzle(this.switchStep, switchIndex, SWITCH_PUZZLE_ORDER);
+    this.switchStep = res.nextStep;
+    const sw = this.house.switches[switchIndex];
+    if (sw) {
+      this.audio.playSwitchClick(sw.root.position, !res.reset);
+    }
+    if (res.reset) {
+      for (const s of this.house.switches) {
+        s.isOn = false;
+        s.lever.rotation.x = 0.42;
+        s.ledMat.emissiveIntensity = 0.55;
+      }
+      this.showStatus('Wrong switch order! Breaker reset. Read the Study clue on Floor 2.');
+    } else if (res.solved) {
+      this.switchPuzzleSolved = true;
+      for (const s of this.house.switches) {
+        s.isOn = true;
+        s.lever.rotation.x = -0.45;
+        s.ledMat.emissiveIntensity = 2.4;
+      }
+      this.audio.playUnlock(sw ? sw.root.position : this.playerPos);
+      this.showStatus(`Breaker aligned! Safe whisper heard: code ${this.keypadCode}.`);
+    } else if (sw) {
+      sw.isOn = true;
+      sw.lever.rotation.x = -0.45;
+      sw.ledMat.emissiveIntensity = 2.2;
+      this.showStatus(`${sw.label} engaged (${this.switchStep}/3).`);
+    }
+    this.emitHud();
+  }
+
+  private interactGhost(): void {
+    if (this.ghostQuestDone || this.house.ghost.isVanishing() || this.house.ghost.isVanished()) {
+      return;
+    }
+    this.ghostRequestActive = true;
+    const activeTool = this.tranquilizerEquipped ? null : this.heldItem;
+    if (activeTool === 'ghost_teddy') {
+      this.ghostQuestDone = true;
+      this.house.ghostHitMesh.visible = false;
+      this.heldItem = 'master_key';
+      this.updateHandItemVisual();
+      this.audio.playGhostVanish(GHOST_NPC_POS);
+      this.house.ghost.startVanish();
+      this.discoveredEscapeItems.add('master_key');
+      this.showStatus('The weeping spirit vanished in peace and left you the Master Exit Key!');
+    } else {
+      if (!this.ghostWhisperPlayed) {
+        this.ghostWhisperPlayed = true;
+      }
+      this.audio.playGhostWhisper(GHOST_NPC_POS);
+      this.showStatus('Bring me my tattered Teddy Bear... and the Front Exit Key is yours.');
+    }
+    this.emitHud();
   }
 
   private revealItemsInContainer(containerId: string): void {
@@ -1580,6 +1772,23 @@ export class HollowHouseEngine {
   private interactDoor(door: DoorObject): void {
     const def = door.def;
     const activeTool = this.tranquilizerEquipped ? null : this.heldItem;
+
+    // Locked Starting Room Door (requires Start Room Key from Master Bedroom drawer)
+    if (def.isStartRoomDoor && !this.startRoomUnlocked) {
+      if (activeTool === 'start_room_key' || activeTool === 'skeleton_key') {
+        this.startRoomUnlocked = true;
+        if (door.padlockMesh) door.padlockMesh.visible = false;
+        door.targetOpen = 1;
+        this.heldItem = null;
+        this.updateHandItemVisual();
+        this.audio.playUnlock({ x: def.hingeX, y: def.hingeY + 1, z: def.hingeZ });
+        this.showStatus('Master Bedroom unlocked! Quietly explore the manor.');
+      } else {
+        this.showStatus('Locked — search the drawers inside this bedroom for the Bedroom Key.');
+      }
+      this.emitHud();
+      return;
+    }
 
     // Basement door plank (pried with Iron Crowbar)
     if (def.id === 'door_basement' && this.basementPlanksRemaining > 0) {
@@ -2196,18 +2405,17 @@ export class HollowHouseEngine {
     }
 
     if (this.phase === 'playing') {
-      if (this.bookOpen || this.clueNoteOpen) {
+      if (this.bookOpen || this.clueNoteOpen || this.keypadOpen) {
         if (
           (e.code === 'Escape' ||
-            e.code === 'KeyE' ||
-            e.code === 'Enter' ||
-            e.key === 'Select' ||
             e.key === 'Backspace' ||
-            e.key === 'BrowserBack') &&
+            e.key === 'BrowserBack' ||
+            (!this.keypadOpen && (e.code === 'KeyE' || e.code === 'Enter' || e.key === 'Select'))) &&
           !e.repeat
         ) {
           e.preventDefault();
           if (this.bookOpen) this.closeBookOfEscape();
+          else if (this.keypadOpen) this.closeKeypad();
           else this.closeClueNote();
         }
         return;
@@ -2286,7 +2494,7 @@ export class HollowHouseEngine {
   };
 
   private onCanvasMouseDown = (e: MouseEvent): void => {
-    if (this.phase !== 'playing' || this.bookOpen || this.clueNoteOpen) return;
+    if (this.phase !== 'playing' || this.bookOpen || this.clueNoteOpen || this.keypadOpen) return;
     const caps = (e as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } })
       .sourceCapabilities;
     if (
@@ -2329,6 +2537,7 @@ export class HollowHouseEngine {
         this.phase === 'playing' &&
         !this.bookOpen &&
         !this.clueNoteOpen &&
+        !this.keypadOpen &&
         !this.pointerLocked &&
         Math.hypot(e.clientX - this.dragStartX, e.clientY - this.dragStartY) < 6
       ) {
@@ -2350,7 +2559,7 @@ export class HollowHouseEngine {
     ) {
       this.setDetectedInput('pc');
     }
-    if (this.phase !== 'playing' || this.bookOpen || this.clueNoteOpen) return;
+    if (this.phase !== 'playing' || this.bookOpen || this.clueNoteOpen || this.keypadOpen) return;
     const sens = 0.0022 * this.settings.mouseSensitivity;
     if (this.pointerLocked) {
       if (this.ignorePointerLockMoves > 0) {
@@ -2827,7 +3036,7 @@ export class HollowHouseEngine {
       }
     }
 
-    if (this.bookOpen || this.clueNoteOpen) {
+    if (this.bookOpen || this.clueNoteOpen || this.keypadOpen) {
       return;
     }
 
@@ -2835,7 +3044,7 @@ export class HollowHouseEngine {
 
     // Apply touch look virtual thumbstick rotation smoothly
     if (Math.hypot(this.touchLookStickX, this.touchLookStickY) > 0.05) {
-      const stickSens = 2.4 * this.settings.mouseSensitivity;
+      const stickSens = 2.4 * this.settings.mouseSensitivity * this.touchLookSensitivity;
       this.playerYaw -= this.touchLookStickX * stickSens * dt;
       this.playerPitch = Math.max(
         -1.32,
@@ -3101,7 +3310,7 @@ export class HollowHouseEngine {
     if (this.initialRoomCheckPending) {
       if (this.stalkerAI.state !== 'PATROL') {
         this.initialRoomCheckPending = false;
-      } else {
+      } else if (this.startRoomUnlocked) {
         this.initialRoomCheckTimer -= dt;
         if (this.initialRoomCheckTimer <= 0) {
           this.initialRoomCheckPending = false;
@@ -3152,6 +3361,7 @@ export class HollowHouseEngine {
         yardShedUnlocked: this.yardGate.shedUnlocked,
         tunnelGatePried: this.trainEscape.tunnelGatePried,
         basementSecretUnlocked: this.basementSecretUnlocked,
+        startRoomUnlocked: this.startRoomUnlocked,
         enraged: this.isEnraged,
       },
       this.house.doors,
@@ -3177,6 +3387,22 @@ export class HollowHouseEngine {
       },
       this.house.doors
     );
+
+    this.house.ghost.update(dt, this.playerPos);
+    if (
+      !this.ghostQuestDone &&
+      !this.ghostRequestActive &&
+      currentRoom === 'ghost_room' &&
+      distance3D(this.playerPos, GHOST_NPC_POS) < 5.5
+    ) {
+      this.ghostRequestActive = true;
+      if (!this.ghostWhisperPlayed) {
+        this.ghostWhisperPlayed = true;
+        this.audio.playGhostWhisper(GHOST_NPC_POS);
+      }
+      this.showStatus('The spirit whispers: bring me my tattered Teddy Bear...');
+      this.emitHud();
+    }
 
     const stalkerDist =
       aiRes.state === 'KNOCKED_OUT' ? Infinity : distance3D(this.stalkerAI.pos, this.playerPos);
@@ -3768,11 +3994,41 @@ export class HollowHouseEngine {
         sublabel: 'Estate escape routes & notes',
       };
     } else if (kind === 'clue_note') {
+      const ck = (hitObj.userData.clueKind as 'basement' | 'start_room' | 'switches' | 'keypad') ?? 'basement';
+      const titleMap: Record<typeof ck, [string, string]> = {
+        basement: ['[E] Read Basement Note', 'Clue about the Hidden Lower Vault'],
+        start_room: ['[E] Read Bedroom Note', 'How to unlock the starting room'],
+        switches: ['[E] Read Switch Note', 'Order of the three wall switches'],
+        keypad: ['[E] Read Safe Note', '4-digit code for the Relic Chamber safe'],
+      };
       this.currentPrompt = {
         icon: 'eye',
-        label: '[E] Read Basement Note',
-        sublabel: 'Clue about the Hidden Lower Vault',
+        label: titleMap[ck][0],
+        sublabel: titleMap[ck][1],
       };
+    } else if (kind === 'wall_switch') {
+      const idx = hitObj.userData.switchIndex as number;
+      const sw = this.house.switches[idx];
+      this.currentPrompt = {
+        icon: this.switchPuzzleSolved ? 'hand' : 'tool',
+        label: this.switchPuzzleSolved
+          ? `${sw?.label ?? 'Switch'} (Aligned)`
+          : `[E] Flip ${sw?.label ?? 'Switch'}`,
+        sublabel: this.switchPuzzleSolved ? undefined : `Sequence: ${this.switchStep}/3`,
+      };
+    } else if (kind === 'ghost_npc') {
+      if (this.ghostQuestDone || this.house.ghost.isVanishing() || this.house.ghost.isVanished()) {
+        this.currentTarget = null;
+        this.currentPrompt = null;
+      } else {
+        const hasTeddy = activeTool === 'ghost_teddy';
+        this.currentPrompt = {
+          icon: hasTeddy ? 'tool' : 'eye',
+          label: hasTeddy ? '[E] Give Teddy Bear to Ghost' : '[E] Speak to Weeping Ghost',
+          sublabel: hasTeddy ? 'Receives Master Exit Key' : 'She wants her tattered Teddy Bear',
+          locked: !hasTeddy,
+        };
+      }
     } else if (kind === 'hidden_locker') {
       const hl = this.house.hiddenLocker;
       this.currentPrompt = {
@@ -3781,7 +4037,14 @@ export class HollowHouseEngine {
       };
     } else if (kind === 'container') {
       const c = hitObj.userData.containerObj as ContainerObject;
-      if (c.isLockedByGunKey) {
+      if (c.isLockedByKeypad) {
+        this.currentPrompt = {
+          icon: 'lock',
+          label: '[E] Enter 4-Digit Safe Code',
+          sublabel: 'Clue hidden in 2F Music Parlor',
+          locked: true,
+        };
+      } else if (c.isLockedByGunKey) {
         const hasGunKey = activeTool === 'gun_cabinet_key' || activeTool === 'skeleton_key';
         this.currentPrompt = {
           icon: hasGunKey ? 'tool' : 'lock',
@@ -3800,16 +4063,19 @@ export class HollowHouseEngine {
         c.def.kind === 'drawer' ||
         c.def.kind === 'cabinet' ||
         c.def.kind === 'wardrobe_stash' ||
-        c.def.kind === 'gun_cabinet'
+        c.def.kind === 'gun_cabinet' ||
+        c.def.kind === 'keypad_safe'
       ) {
         const noun =
-          c.def.kind === 'gun_cabinet'
-            ? 'Gun Cabinet'
-            : c.def.kind === 'wardrobe_stash'
-              ? 'Closet'
-              : c.def.kind === 'cabinet'
-                ? 'Cabinet'
-                : 'Drawer';
+          c.def.kind === 'keypad_safe'
+            ? 'Safe'
+            : c.def.kind === 'gun_cabinet'
+              ? 'Gun Cabinet'
+              : c.def.kind === 'wardrobe_stash'
+                ? 'Closet'
+                : c.def.kind === 'cabinet'
+                  ? 'Cabinet'
+                  : 'Drawer';
         this.currentPrompt = {
           icon: 'hand',
           label: c.isOpen ? `Close ${noun}` : `Open ${noun}`,
@@ -3820,7 +4086,15 @@ export class HollowHouseEngine {
       }
     } else if (kind === 'door') {
       const d = hitObj.userData.doorObj as DoorObject;
-      if (d.def.id === 'door_basement' && this.basementPlanksRemaining > 0) {
+      if (d.def.isStartRoomDoor && !this.startRoomUnlocked) {
+        const hasKey = activeTool === 'start_room_key' || activeTool === 'skeleton_key';
+        this.currentPrompt = {
+          icon: hasKey ? 'tool' : 'lock',
+          label: hasKey ? '[E] Unlock Bedroom Door' : 'Locked Bedroom Door',
+          sublabel: hasKey ? undefined : 'Search drawers inside this room',
+          locked: !hasKey,
+        };
+      } else if (d.def.id === 'door_basement' && this.basementPlanksRemaining > 0) {
         this.currentPrompt = {
           icon: activeTool === 'crowbar' ? 'tool' : 'lock',
           label: activeTool === 'crowbar' ? 'Pry Basement Plank' : 'Boarded Basement Door',
@@ -4088,6 +4362,15 @@ export class HollowHouseEngine {
       statusMessage: this.statusMessage,
       bookOpen: this.bookOpen,
       clueNoteOpen: this.clueNoteOpen,
+      activeClueKind: this.activeClueKind,
+      activeClueText: this.getActiveClueText(),
+      startRoomUnlocked: this.startRoomUnlocked,
+      keypadOpen: this.keypadOpen,
+      keypadUnlocked: this.keypadUnlocked,
+      switchPuzzleCount: this.switchStep,
+      switchPuzzleSolved: this.switchPuzzleSolved,
+      ghostRequestActive: this.ghostRequestActive,
+      ghostQuestDone: this.ghostQuestDone,
       basementSecretUnlocked: this.basementSecretUnlocked,
       difficulty: this.settings.difficulty,
       controlMode: this.settings.controlMode,
@@ -4118,6 +4401,7 @@ export class HollowHouseEngine {
     this.zombieRig.dispose();
     this.house.guardDog.dispose();
     this.house.undergroundMonster.dispose();
+    this.house.ghost.dispose();
     this.audio.dispose();
     this.mats.dispose();
     this.renderer.dispose();

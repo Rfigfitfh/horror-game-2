@@ -14,6 +14,7 @@ import {
 import {
   canStalkerHearNoise,
   computeVisionRange,
+  createAntiLoopTracker,
   distance3D,
   findNearestWaypoint,
   findWaypointPath,
@@ -25,6 +26,7 @@ import {
   lerpAngle,
   pickRestDuration,
   pickRoamDuration,
+  recordAntiLoopSample,
   selectLookAheadTargetIndex,
   shouldEndChase,
   ZOMBIE_DOG_NOISE_RADIUS,
@@ -53,6 +55,12 @@ const ROOM_CHECK_TOUR_WP_IDS = [
   'wp_master_mid',
   'wp_bath_mid',
   'wp_nursery_mid',
+  'wp_study_mid',
+  'wp_ghost_mid',
+  'wp_music_mid',
+  'wp_relic_mid',
+  'wp_servants_mid',
+  'wp_guest_mid',
   'wp_attic_mid',
   'wp_roof_s',
   'wp_foyer_mid',
@@ -73,6 +81,10 @@ const STAIR_LANDING_WP_IDS = new Set([
   'UpperStairTop',
   'wp_bs_stair_bot',
   'wp_bs_stair_top',
+  'wp_second_bot',
+  'wp_second_top',
+  'wp_third_bot',
+  'wp_third_top',
   'wp_attic_bot',
   'wp_attic_top',
   'wp_roof_bot',
@@ -82,6 +94,10 @@ const STAIR_LANDING_WP_IDS = new Set([
 const PROTECTED_PATH_WP_IDS = new Set([
   ...STAIR_LANDING_WP_IDS,
   'wp_stair_mid',
+  'wp_second_mid_stair',
+  'wp_third_mid_stair',
+  'wp_attic_mid_stair',
+  'wp_roof_stair_mid',
   'UpperGalleryLeftEntry',
   'UpperGalleryBack',
   'UpperGalleryRightSide',
@@ -90,8 +106,12 @@ const PROTECTED_PATH_WP_IDS = new Set([
 const NO_WAIT_ROOMS = new Set<RoomId>([
   'foyer',
   'upper_hall',
+  'second_hall',
+  'third_hall',
   'main_stairs',
   'basement_stairs',
+  'second_stairs',
+  'third_stairs',
   'attic_stairs',
   'roof_stairs',
 ]);
@@ -108,6 +128,7 @@ export interface StalkerPerceptionInput {
   yardShedUnlocked: boolean;
   tunnelGatePried?: boolean;
   basementSecretUnlocked?: boolean;
+  startRoomUnlocked?: boolean;
   enraged?: boolean;
 }
 
@@ -157,9 +178,13 @@ export class StalkerAI {
   private doorOpenAnimTimer = 0;
   private pendingDoor: DoorObject | null = null;
 
-  // Stuck watchdog prevents standing still or rubber-banding on corners
+  // Anti-loop & stuck recovery watchdog (~1.5s window + waypoint history)
   private stuckTimer = 0;
   private lastProgressPos: Vec3 = { ...STALKER_SPAWN };
+  private antiLoop = createAntiLoopTracker();
+  private aiElapsedTime = 0;
+  private sidestepTimer = 0;
+  private sidestepDir: { x: number; z: number } = { x: 1, z: 0 };
   private recentPatrolIds: string[] = [];
   private roomCheckQueue: WaypointNode[] = [];
   private roomCheckCursor = 0;
@@ -167,6 +192,7 @@ export class StalkerAI {
   private yardShedOpen = false;
   private tunnelGateOpen = false;
   private basementSecretOpen = false;
+  private startRoomOpen = true;
   private lastPlayerPos: Vec3 | null = null;
   private isEnraged = false;
   private difficulty: GameDifficulty = 'easy';
@@ -229,6 +255,9 @@ export class StalkerAI {
 
     this.stuckTimer = 0;
     this.lastProgressPos = { ...this.pos };
+    this.antiLoop = createAntiLoopTracker();
+    this.aiElapsedTime = 0;
+    this.sidestepTimer = 0;
     this.recentPatrolIds = [];
     this.roomCheckQueue = [];
     this.roomCheckCursor = 0;
@@ -704,6 +733,9 @@ export class StalkerAI {
     if (door.def.isBasementSecretDoor && !this.basementSecretOpen) {
       return false;
     }
+    if (door.def.isStartRoomDoor && !this.startRoomOpen) {
+      return false;
+    }
     return true;
   }
 
@@ -753,7 +785,10 @@ export class StalkerAI {
     this.yardShedOpen = Boolean(input.yardShedUnlocked);
     this.tunnelGateOpen = Boolean(input.tunnelGatePried);
     this.basementSecretOpen = Boolean(input.basementSecretUnlocked);
+    this.startRoomOpen = input.startRoomUnlocked !== undefined ? input.startRoomUnlocked : true;
     this.isEnraged = Boolean(input.enraged);
+    this.aiElapsedTime += dt;
+    if (this.sidestepTimer > 0) this.sidestepTimer = Math.max(0, this.sidestepTimer - dt);
     if (input.difficulty) {
       this.difficulty = input.difficulty;
     }
@@ -1121,8 +1156,19 @@ export class StalkerAI {
         }
 
         const activeWp = this.path[this.pathIndex];
-        const yTol = STAIR_LANDING_WP_IDS.has(activeWp.id) ? 0.35 : 1.35;
-        const reachRadius = STAIR_LANDING_WP_IDS.has(activeWp.id) ? 0.65 : 0.78;
+        const isRoofDescent =
+          activeWp.id === 'wp_roof_top' &&
+          this.path[this.pathIndex + 1]?.id === 'wp_roof_stair_mid';
+        const yTol = STAIR_LANDING_WP_IDS.has(activeWp.id)
+          ? isRoofDescent
+            ? 0.65
+            : 0.45
+          : 1.35;
+        const reachRadius = STAIR_LANDING_WP_IDS.has(activeWp.id)
+          ? isRoofDescent
+            ? 0.9
+            : 0.72
+          : 0.82;
         if (
           Math.hypot(activeWp.x - this.pos.x, activeWp.z - this.pos.z) < reachRadius &&
           Math.abs(activeWp.y - this.pos.y) < yTol
@@ -1242,16 +1288,27 @@ export class StalkerAI {
           const step = Math.min(dist, moveSpeed * dt);
           const rawDirX = dx / dist;
           const rawDirZ = dz / dist;
-          const steer =
-            onStairRamp || dist < 0.7 || directWaistClear
-              ? { x: rawDirX, z: rawDirZ }
-              : this.computeAvoidanceDirection(rawDirX, rawDirZ, closedDoors);
+          let steer: { x: number; z: number };
+          if (this.sidestepTimer > 0 && !onStairRamp) {
+            steer = this.sidestepDir;
+          } else if (onStairRamp || dist < 0.7 || directWaistClear) {
+            steer = { x: rawDirX, z: rawDirZ };
+          } else {
+            steer = this.computeAvoidanceDirection(rawDirX, rawDirZ, closedDoors);
+          }
           let nextStepX = this.pos.x + steer.x * step;
           const nextStepZ = this.pos.z + steer.z * step;
           if (activeStair && activeStair.midRamp) {
             const safeMinX = activeStair.stair.minX + 0.34;
             const safeMaxX = activeStair.stair.maxX - 0.34;
             nextStepX = Math.max(safeMinX, Math.min(safeMaxX, nextStepX));
+          } else if (
+            targetPoint &&
+            this.path[this.pathIndex]?.id === 'wp_roof_stair_mid' &&
+            this.pos.y >= 16.2
+          ) {
+            // Keep rooftop hatch descent strictly aligned on the stair centerline (x = -5.6)
+            nextStepX = this.pos.x + (-5.6 - this.pos.x) * Math.min(1, dt * 8.0);
           }
           const prevX = this.pos.x;
           const prevZ = this.pos.z;
@@ -1283,13 +1340,24 @@ export class StalkerAI {
           }
         }
 
-        // Stuck Watchdog (0.8s quick recovery + neighbor replan)
+        // Anti-Loop / Stuck Recovery Watchdog (~1.5s rolling window + waypoint history)
         this.stuckTimer += dt;
-        if (this.stuckTimer >= 0.8) {
-          const moved = distance3D(this.pos, this.lastProgressPos);
-          this.lastProgressPos = { ...this.pos };
+        const currentWpId = this.path[this.pathIndex]?.id ?? null;
+        if (this.stuckTimer >= 0.38) {
           this.stuckTimer = 0;
-          if (moved < 0.2) {
+          const status = recordAntiLoopSample(
+            this.antiLoop,
+            this.aiElapsedTime,
+            this.pos,
+            currentWpId
+          );
+          if (status.stuck || status.looping) {
+            // Apply brief perpendicular sidestep to break corner/doorway oscillation
+            const perpX = -dirZ * this.antiLoop.sidestepSign;
+            const perpZ = dirX * this.antiLoop.sidestepSign;
+            this.sidestepDir = { x: perpX, z: perpZ };
+            this.sidestepTimer = 0.42;
+
             if (activeStair && activeStair.midRamp) {
               this.pos.x = (activeStair.stair.minX + activeStair.stair.maxX) * 0.5;
               const exitId =
