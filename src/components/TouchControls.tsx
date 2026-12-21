@@ -192,7 +192,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       <div className="relative w-full h-full">
         {/* Free-Space Right-Half Drag-to-Look Surface */}
         <div
-          className="absolute top-14 right-0 bottom-0 left-[38%] pointer-events-auto touch-none"
+          className="absolute top-16 right-0 bottom-0 left-[38%] pointer-events-auto touch-none"
           onPointerDown={handleFreeLookDown}
           onPointerMove={handleFreeLookMove}
           onPointerUp={handleFreeLookUp}
@@ -375,7 +375,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       {/* Tranquilizer Utility (tucked neatly below top-right Pause/Mute, clear of Day HUD & thumb arc) */}
       {hasTranquilizer && (
         <div
-          className="absolute right-3 top-14 sm:right-5 sm:top-18 flex items-center gap-2 pointer-events-auto"
+          className="absolute right-3 top-16 sm:right-5 sm:top-20 flex items-center gap-2 pointer-events-auto"
           style={{ opacity: layout.opacity }}
         >
           <button

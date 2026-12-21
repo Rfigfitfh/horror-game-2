@@ -41,71 +41,82 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   const ringOpacity = Math.min(0.85, 0.12 + hud.noiseLevel * 0.8);
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none">
-      {/* Peripheral blood / heartbeat danger vignette */}
+    <>
+      {/* Top-Right Utility Controls — isolated above all HUD/touch layers */}
       <div
-        className="fixed inset-0 pointer-events-none transition-opacity duration-75"
-        style={{
-          background: `radial-gradient(circle at center, transparent ${
-            hud.heartbeatPulse > 0.15 ? '42%' : '48%'
-          }, rgba(138, 12, 16, ${bloodAlpha.toFixed(3)}) 100%)`,
-        }}
-      />
+        data-testid="hud-top-right-controls"
+        style={{ zIndex: 1000, pointerEvents: 'auto' }}
+        className="fixed top-0 right-0 flex items-center gap-1.5 sm:gap-2 pt-[max(0.625rem,env(safe-area-inset-top))] pr-[max(0.625rem,env(safe-area-inset-right))] sm:pt-[max(1.25rem,env(safe-area-inset-top))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] shrink-0"
+      >
+        <button
+          type="button"
+          data-testid="hud-mute-btn"
+          tabIndex={-1}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            e.currentTarget.blur();
+            onToggleMute();
+          }}
+          aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+          className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-md bg-[#0a0d13]/88 border border-white/15 text-[#d8d0c5] hover:text-white hover:border-white/30 transition-colors cursor-pointer pointer-events-auto"
+        >
+          {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+        </button>
 
-      {/* Top Perimeter Bar */}
-      <div className="flex items-start justify-between gap-2 p-2.5 sm:p-5">
-        {/* Top-Left: Game Title, Day, Current Room & 3 Escape Route Progress */}
-        <div className="flex flex-col gap-0.5 bg-[#0a0d13]/85 border border-white/10 rounded-md px-2.5 py-1.5 sm:px-3 sm:py-2 shrink-0">
-          <span className="text-[9px] sm:text-[10px] tracking-[0.2em] uppercase text-[#c5a36c] font-semibold leading-none mb-0.5">
-            The 5th Day: Undead Manor
-          </span>
-          <div className="flex items-baseline gap-2 whitespace-nowrap">
-            <span className="font-display text-lg sm:text-3xl font-semibold text-[#f2ece3] leading-none font-mono-num">
-              Day {hud.day}
-              <span className="text-xs sm:text-sm text-[#8d867d] font-normal">/{hud.maxDays}</span>
-            </span>
-            <span className="text-[11px] sm:text-xs text-[#c8b99c] font-medium truncate max-w-[110px] sm:max-w-none">
-              {hud.currentRoomLabel}
-            </span>
-          </div>
-          <div className="hidden sm:flex items-center gap-2 text-[11px] text-[#9c9489] font-mono-num">
-            <span>Door {clearedLocks}/3</span>
-            <span aria-hidden="true">·</span>
-            <span>Yard {yardParts}/2</span>
-            <span aria-hidden="true">·</span>
-            <span>Train {trainParts}/3</span>
-          </div>
-        </div>
-
-        {/* Top-Right: Compact Utility Actions */}
-        <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onToggleMute();
-            }}
-            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-            className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-md bg-[#0a0d13]/85 border border-white/12 text-[#d8d0c5] hover:text-white hover:border-white/25 transition-colors cursor-pointer"
-          >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onPause();
-            }}
-            aria-label="Pause game"
-            className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-md bg-[#0a0d13]/85 border border-white/12 text-[#d8d0c5] hover:text-white hover:border-white/25 transition-colors cursor-pointer"
-          >
-            <Pause className="w-4 h-4" />
-          </button>
-        </div>
+        <button
+          type="button"
+          data-testid="hud-pause-btn"
+          tabIndex={-1}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            e.currentTarget.blur();
+            onPause();
+          }}
+          aria-label={hud.phase === 'paused' ? 'Resume game' : 'Pause game'}
+          className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-md bg-[#0a0d13]/88 border border-white/15 text-[#d8d0c5] hover:text-white hover:border-white/30 transition-colors cursor-pointer pointer-events-auto"
+        >
+          <Pause className="w-4 h-4" />
+        </button>
       </div>
+
+      <div className="fixed inset-0 z-10 pointer-events-none">
+        {/* Peripheral blood / heartbeat danger vignette */}
+        <div
+          className="fixed inset-0 pointer-events-none transition-opacity duration-75"
+          style={{
+            background: `radial-gradient(circle at center, transparent ${
+              hud.heartbeatPulse > 0.15 ? '42%' : '48%'
+            }, rgba(138, 12, 16, ${bloodAlpha.toFixed(3)}) 100%)`,
+          }}
+        />
+
+        {/* Top Perimeter Bar (Top-Left Info) */}
+        <div className="flex items-start justify-between gap-2 p-2.5 sm:p-5 pr-24 sm:pr-32">
+          {/* Top-Left: Game Title, Day, Current Room & 3 Escape Route Progress */}
+          <div className="flex flex-col gap-0.5 bg-[#0a0d13]/85 border border-white/10 rounded-md px-2.5 py-1.5 sm:px-3 sm:py-2 shrink-0">
+            <span className="text-[9px] sm:text-[10px] tracking-[0.2em] uppercase text-[#c5a36c] font-semibold leading-none mb-0.5">
+              The 5th Day: Undead Manor
+            </span>
+            <div className="flex items-baseline gap-2 whitespace-nowrap">
+              <span className="font-display text-lg sm:text-3xl font-semibold text-[#f2ece3] leading-none font-mono-num">
+                Day {hud.day}
+                <span className="text-xs sm:text-sm text-[#8d867d] font-normal">/{hud.maxDays}</span>
+              </span>
+              <span className="text-[11px] sm:text-xs text-[#c8b99c] font-medium truncate max-w-[110px] sm:max-w-none">
+                {hud.currentRoomLabel}
+              </span>
+            </div>
+            <div className="hidden sm:flex items-center gap-2 text-[11px] text-[#9c9489] font-mono-num">
+              <span>Door {clearedLocks}/3</span>
+              <span aria-hidden="true">·</span>
+              <span>Yard {yardParts}/2</span>
+              <span aria-hidden="true">·</span>
+              <span>Train {trainParts}/3</span>
+            </div>
+          </div>
+        </div>
 
       {/* Zombie / Tunnel Monster Stun Countdowns & Enrage / Dog Alerts */}
       {hud.zombieStunSeconds > 0 && (
@@ -330,6 +341,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
         )}
       </div>
-    </div>
+      </div>
+    </>
   );
 };

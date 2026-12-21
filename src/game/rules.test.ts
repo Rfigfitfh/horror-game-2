@@ -2628,4 +2628,29 @@ test('Ghost Room loads public/models/ghoul.glb via relative BASE_URL, scales 1.8
   assert.ok(engineSrc.includes('this.house.ghostHitMesh.visible = true'), 'Must restore ghostHitMesh on restart');
 });
 
+test('Top-right Pause & Volume controls sit at z-index 1000 with pointer-events auto and no ad-lifecycle audio interference', () => {
+  const hudSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/GameHUD.tsx'), 'utf8');
+  assert.ok(hudSrc.includes('data-testid="hud-top-right-controls"'));
+  assert.ok(hudSrc.includes("zIndex: 1000, pointerEvents: 'auto'"));
+  // Ensure top-right controls appear BEFORE the z-10 HUD stacking context wrapper
+  const topRightIdx = hudSrc.indexOf('data-testid="hud-top-right-controls"');
+  const z10Idx = hudSrc.indexOf('className="fixed inset-0 z-10 pointer-events-none"');
+  assert.ok(
+    topRightIdx > -1 && z10Idx > -1 && topRightIdx < z10Idx,
+    'Top-right Pause/Mute container must be outside the z-10 HUD stacking context'
+  );
+
+  const touchSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/TouchControls.tsx'), 'utf8');
+  assert.ok(
+    touchSrc.includes('absolute top-16 right-0 bottom-0 left-[38%]'),
+    'Touch drag-to-look zone must start below top-right utility controls'
+  );
+
+  const engineSrc = fs.readFileSync(path.join(process.cwd(), 'src/game/HollowHouseEngine.ts'), 'utf8');
+  assert.ok(!engineSrc.includes('onBeforeFullscreenAd'), 'No ad-lifecycle audio pause hook should interfere with audio');
+  assert.ok(!engineSrc.includes('onAfterFullscreenAd'), 'No ad-lifecycle audio resume hook should interfere with audio');
+  assert.ok(!engineSrc.includes('isFullscreenAdActive'), 'Audio resume must not be gated on ad lifecycle state');
+});
+
+
 

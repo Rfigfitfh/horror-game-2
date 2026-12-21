@@ -288,8 +288,12 @@ export default function App() {
   }, []);
 
   const handlePause = useCallback(() => {
-    engineRef.current?.pauseGame();
-  }, []);
+    if (hud.phase === 'paused') {
+      engineRef.current?.resumeGame();
+    } else {
+      engineRef.current?.pauseGame();
+    }
+  }, [hud.phase]);
 
   const handleMainMenu = useCallback(() => {
     engineRef.current?.returnToTitle();

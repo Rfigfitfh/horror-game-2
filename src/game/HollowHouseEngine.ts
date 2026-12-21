@@ -821,14 +821,9 @@ export class HollowHouseEngine {
     }
 
     this.adTransitionPending = true;
-    void unityAds
-      .showRewarded({
-        onBeforeFullscreenAd: () => this.audio.setPaused(true),
-        onAfterFullscreenAd: () => this.audio.setPaused(false),
-      })
-      .finally(() => {
-        beginGameNow();
-      });
+    void unityAds.showRewarded().finally(() => {
+      beginGameNow();
+    });
   }
 
   public skipCutscene(): void {
@@ -1056,14 +1051,9 @@ export class HollowHouseEngine {
     }
 
     this.adTransitionPending = true;
-    void unityAds
-      .showInterstitial({
-        onBeforeFullscreenAd: () => this.audio.setPaused(true),
-        onAfterFullscreenAd: () => this.audio.setPaused(true),
-      })
-      .finally(() => {
-        finalizeTitle();
-      });
+    void unityAds.showInterstitial().finally(() => {
+      finalizeTitle();
+    });
   }
 
   public setOfflineBlocked(offline: boolean): void {
@@ -1081,9 +1071,7 @@ export class HollowHouseEngine {
       this.phase === 'caught' ||
       this.phase === 'execution'
     ) {
-      if (!unityAds.isFullscreenAdActive()) {
-        this.audio.setPaused(false);
-      }
+      this.audio.setPaused(false);
     }
   }
 
@@ -1110,6 +1098,9 @@ export class HollowHouseEngine {
 
   public toggleMute(): boolean {
     const next = !this.audio.isMuted();
+    if (!next) {
+      this.audio.unlock();
+    }
     this.audio.setMuted(next);
     return next;
   }
@@ -2242,14 +2233,9 @@ export class HollowHouseEngine {
     }
 
     this.adTransitionPending = true;
-    void unityAds
-      .showRewarded({
-        onBeforeFullscreenAd: () => this.audio.setPaused(true),
-        onAfterFullscreenAd: () => this.audio.setPaused(true),
-      })
-      .finally(() => {
-        showVictory();
-      });
+    void unityAds.showRewarded().finally(() => {
+      showVictory();
+    });
   }
 
   private triggerCaughtOrExecution(source: 'main' | 'underground' = 'main'): void {
@@ -3704,15 +3690,9 @@ export class HollowHouseEngine {
         }
 
         this.adTransitionPending = true;
-        this.audio.setPaused(true);
-        void unityAds
-          .showInterstitial({
-            onBeforeFullscreenAd: () => this.audio.setPaused(true),
-            onAfterFullscreenAd: () => this.audio.setPaused(false),
-          })
-          .finally(() => {
-            spawnNextDay();
-          });
+        void unityAds.showInterstitial().finally(() => {
+          spawnNextDay();
+        });
       }
     }
   }
